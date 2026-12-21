@@ -31,6 +31,14 @@ npm install
 npm start
 ```
 
+## Tests
+
+```bash
+cd desktop && npm test
+```
+
+The tests use Node's built-in test runner (no extra packages) and synthetic data only. Each test gets its own folder under `desktop/.test-environment/`, prints it in the output (`# data directory: …`), and is refused if that folder resolves outside `.test-environment` or looks like the real data folder. While a test runs, any file-system write outside its folder throws instead of happening. Electron, the Keychain and the network are replaced by fakes.
+
 ## Build the Mac app
 
 ```bash
