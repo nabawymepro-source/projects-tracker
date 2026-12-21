@@ -105,6 +105,22 @@ addEventListener("beforeunload", e => {
   setTimeout(closeBlockedDlg, 0);
 });
 addEventListener("pagehide", saveBeforeClose);
+// A new day (after midnight, or after the Mac wakes up): redraw so Today,
+// Week and every "late" label use the new date. Waits while something is
+// being typed, so a field is never redrawn under the cursor.
+let shownDay = today();
+function checkNewDay() {
+  if (!S || today() === shownDay) return;
+  const el = document.activeElement;
+  if (!$("ov").hidden || (el && el.matches && el.matches("input, textarea, select, [contenteditable]"))) return; // try again in a minute
+  shownDay = today(); render();
+}
+setInterval(checkNewDay, 60000);
+addEventListener("focus", checkNewDay);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkNewDay(); });
+// Files dragged onto the window are ignored (the app has nothing to drop
+// them into); the main process also refuses to open them in the window.
+for (const ev of ["dragover", "drop"]) addEventListener(ev, e => { if (e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); if (ev === "drop") toast("Files can't be added to Projects Tracker."); } });
 function closeBlockedDlg() {
   dlg(`<h3>Your latest changes could not be saved</h3>
     <p>${esc(saveErr || "The data file could not be written")}. The window stays open so they are not lost.</p>
@@ -385,10 +401,12 @@ function tItem(t, k = "t") {
     <div class="l1"><span class="ti" dir="auto">${esc(t.title)}</span>${d ? `<span class="tm ${d.c === "late" ? "late" : ""}">${esc(d.s)}</span>` : ""}</div>
     <div class="l2"><span class="x c-${p ? stg(p) : "idea"}">${N(p ? p.name : "")}</span>${t.kind === "gate" ? `<span class="chip gate">Gate</span>` : ""}${t.status !== "todo" && t.status !== "done" ? `<span class="${STC[t.status]}">${STN[t.status]}</span>` : ""}${clCount(t).n ? `<span>${num(clCount(t).done)}/${num(clCount(t).n)}</span>` : ""}</div></div></div>`;
 }
+// Signed and Declined contacts keep their follow-up date, but it is no longer due.
+const openFollow = c => c.follow && !["signed", "declined"].includes(c.status) ? c.follow : "";
 function cItem(c, k = "c") {
   const id = k === "c" ? c.id : "c:" + c.id, late = c.follow && c.follow < today() && !["signed", "declined"].includes(c.status);
   return `<div class="it" data-sel="${esc(id)}" aria-current="${sel[view] === id}"><span class="ring ${CSC[c.status]} ${c.status === "signed" ? "dot" : ""}"></span><div class="bd">
-    <div class="l1"><span class="ti" dir="auto">${esc(c.name)}</span>${c.follow ? `<span class="tm ${late ? "late" : ""}">${esc(fd(c.follow))}</span>` : ""}</div>
+    <div class="l1"><span class="ti" dir="auto">${esc(c.name)}</span>${openFollow(c) ? `<span class="tm ${late ? "late" : ""}">${esc(fd(c.follow))}</span>` : ""}</div>
     <div class="l2"><span class="${CSC[c.status]}">${CSN[c.status]}</span>${c.kind ? `<span>·</span><span class="x">${N(c.kind)}</span>` : ""}</div></div></div>`;
 }
 function lHead(icon, title) { $("lp-ic").setAttribute("href", "#" + icon); $("lp-t").textContent = title; }
@@ -785,7 +803,7 @@ function lContacts() {
   order = [];
   for (const p of projs) {
     if (cProj && p.id !== cProj) continue;
-    const cs = S.contacts.filter(c => c.pid === p.id && tf[cTab](c)).sort((a, b) => (a.follow || "9").localeCompare(b.follow || "9") || a.name.localeCompare(b.name, "ar"));
+    const cs = S.contacts.filter(c => c.pid === p.id && tf[cTab](c)).sort((a, b) => (openFollow(a) || "9").localeCompare(openFollow(b) || "9") || a.name.localeCompare(b.name, "ar"));
     if (!cs.length) continue;
     const areas = [...new Set(cs.map(c => c.area || ""))];
     if (areas.length > 1) for (const a of areas) { const ca = cs.filter(c => (c.area || "") === a), k = "c-" + p.id + a; if (!fold[k]) order.push(...ca.map(c => c.id)); h += sec(k, `${p.name} · ${a || "Other"}`, ca.length, ca.map(c => cItem(c)).join("")); }
@@ -799,12 +817,12 @@ function dContact(c) {
   const p = P(c.pid), phones = (c.phone || "").split("/").map(x => x.trim()).filter(Boolean);
   navBar(`<button class="b g" data-a="openP" data-pid="${c.pid}">Open project</button><button class="ib" data-a="cmenu" data-id="${esc(c.id)}" title="More">${I("i-more")}</button>`);
   $("main").innerHTML = `<div class="doc-h"><textarea class="eh t1" id="c-name" dir="auto" rows="1">${esc(c.name)}</textarea></div>
-    <div class="status"><span class="st ${CSC[c.status]}">${CSN[c.status]}</span><span class="sep">·</span><button class="lnk" data-a="openP" data-pid="${c.pid}">${N(p?.name)}</button>${c.kind ? `<span class="sep">·</span>${N(c.kind)}` : ""}${c.area ? `<span class="sep">·</span>${N(c.area)}` : ""}${c.follow ? `<span class="sep">·</span><span class="chip ${c.follow < today() ? "late" : ""}">Follow up ${esc(fd(c.follow))}</span>` : ""}</div>
+    <div class="status"><span class="st ${CSC[c.status]}">${CSN[c.status]}</span><span class="sep">·</span><button class="lnk" data-a="openP" data-pid="${c.pid}">${N(p?.name)}</button>${c.kind ? `<span class="sep">·</span>${N(c.kind)}` : ""}${c.area ? `<span class="sep">·</span>${N(c.area)}` : ""}${openFollow(c) ? `<span class="sep">·</span><span class="chip ${c.follow < today() ? "late" : ""}">Follow up ${esc(fd(c.follow))}</span>` : ""}</div>
     ${phones.length ? `<section style="margin-top:20px">${phones.map(ph => `<div class="row" style="margin-top:6px"><span class="big-phone" dir="ltr">${esc(ph)}</span><button class="b sm" data-a="copy" data-v="${esc(ph)}">Copy</button></div>`).join("")}</section>` : ""}
     ${c.address || c.map ? `<p dir="auto" style="font-size:15px;margin:14px 0 0">${esc(c.address)} ${c.map ? `<button class="lnk" data-a="map" data-v="${esc(c.map)}">Open map</button>` : ""}</p>` : ""}
     <div class="bubble" style="padding:12px 16px;margin-top:18px"><textarea class="eh" id="c-notes" dir="auto" style="min-height:110px;font-size:15px;line-height:1.75;margin:0;width:100%" placeholder="Prices, who you talked to, what they said…">${esc(c.notes)}</textarea></div>
     <div class="fields">
-      <div><label for="c-fu">Follow up on</label><input type="date" id="c-fu" value="${esc(c.follow)}"></div>
+      <div><label for="c-fu">Follow up on</label><input type="date" id="c-fu" value="${esc(c.follow)}">${c.follow && ["signed", "declined"].includes(c.status) ? `<span class="small muted">Not shown as due while ${c.status === "signed" ? "Signed" : "Declined"}.</span>` : ""}</div>
       <div><label for="c-ph">Phone</label><input id="c-ph" dir="ltr" value="${esc(c.phone)}"></div>
       <div><label for="c-k">Type</label><input id="c-k" dir="auto" value="${esc(c.kind)}"></div>
       <div><label for="c-a">Area</label><input id="c-a" dir="auto" value="${esc(c.area)}"></div>
@@ -820,24 +838,43 @@ function dContact(c) {
   $("c-fu").onchange = e => upd("follow", e.target.value);
   for (const [id, k] of [["c-ph", "phone"], ["c-k", "kind"], ["c-a", "area"], ["c-ad", "address"]]) $(id).onchange = e => upd(k, e.target.value.trim());
   $("c-p").onchange = e => upd("pid", e.target.value);
-  $("dk-st").onchange = e => { c.status = e.target.value; if (["signed", "declined"].includes(c.status)) c.follow = ""; save(); render(); };
+  // The follow-up date is kept (it is simply not shown as due while Signed
+  // or Declined), so changing the status back by mistake loses nothing.
+  $("dk-st").onchange = e => { snap("change status"); const was = c.status; c.status = e.target.value; save(); render();
+    toast(`${CST.find(x => x[0] === was)?.[1] || was} → ${CST.find(x => x[0] === c.status)?.[1] || c.status}`, true); };
   const addNote = () => { const v = $("dk-in").value.trim(); if (!v) return; c.notes = (c.notes ? c.notes.replace(/\s+$/, "") + "\n\n" : "") + `${fd(today())}: ${v}`; save(); render(); };
   $("dk-go").onclick = addNote; $("dk-in").onkeydown = e => { if (e.key === "Enter") addNote(); };
 }
 
 /* ================= SEARCH ================= */
 let q = "";
+// Folds the differences people do not type consistently: case, Arabic
+// diacritics and tatweel, the forms of alef, yaa/alef maqsura, taa marbuta/haa,
+// hamza on waw/yaa, and Arabic-Indic digits. "احمد" then finds "أحمد".
+function searchNorm(s) {
+  return String(s || "").normalize("NFKC").toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627")
+    .replace(/\u0649/g, "\u064A").replace(/\u0629/g, "\u0647")
+    .replace(/\u0624/g, "\u0648").replace(/\u0626/g, "\u064A")
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/\s+/g, " ");
+}
 function lSearch() {
   lHead("i-search", "Search");
-  const m = s => String(s || "").toLowerCase().includes(q.toLowerCase());
-  const ps = S.projects.filter(p => m(p.name) || m(p.summary) || p.phases.some(f => m(f.note)));
-  const ts = S.tasks.filter(t => m(t.title) || m(t.notes)).slice(0, 80);
-  const cs = S.contacts.filter(c => m(c.name) || m(c.phone) || m(c.address) || m(c.notes) || m(c.area)).slice(0, 60);
+  const nq = searchNorm(q), dq = nq.replace(/\D/g, "");
+  const m = s => !!s && searchNorm(s).includes(nq);
+  const mPhone = s => m(s) || (dq.length >= 3 && searchNorm(s).replace(/\D/g, "").includes(dq));
+  const ps = S.projects.filter(p => m(p.name) || m(p.summary) || p.phases.some(f => m(f.name) || m(f.note)) || m(p.trial && p.trial.goal));
+  const tsAll = S.tasks.filter(t => m(t.title) || m(t.notes) || (t.checklist || []).some(x => m(x.text))), ts = tsAll.slice(0, 80);
+  const csAll = S.contacts.filter(c => m(c.name) || mPhone(c.phone) || m(c.address) || m(c.notes) || m(c.area) || m(c.kind)), cs = csAll.slice(0, 60);
   order = [...ps.map(p => "p:" + p.id), ...ts.map(t => "t:" + t.id), ...cs.map(c => "c:" + c.id)];
+  const more = (all, shown) => all.length > shown.length ? `<div class="empty small">Showing the first ${num(shown.length)} of ${num(all.length)}. Type more to narrow it down.</div>` : "";
   $("lp-body").innerHTML = (q ? "" : `<div class="empty">Type to search.</div>`) +
     (ps.length ? sec("sp", "Projects", ps.length, ps.map(p => pItem(p, "s")).join(""), false) : "") +
-    (ts.length ? sec("st", "Tasks", ts.length, ts.map(t => tItem(t, "s")).join(""), false) : "") +
-    (cs.length ? sec("sc", "Contacts", cs.length, cs.map(c => cItem(c, "s")).join(""), false) : "") +
+    (ts.length ? sec("st", "Tasks", tsAll.length, ts.map(t => tItem(t, "s")).join("") + more(tsAll, ts), false) : "") +
+    (cs.length ? sec("sc", "Contacts", csAll.length, cs.map(c => cItem(c, "s")).join("") + more(csAll, cs), false) : "") +
     (q && !order.length ? `<div class="empty">Nothing matches “${esc(q)}”.</div>` : "");
 }
 function openSearch() { $("lp-q").hidden = false; if (!LIST.includes(view)) go("today"); $("q").focus(); $("q").select(); }

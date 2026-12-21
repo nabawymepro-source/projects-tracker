@@ -142,7 +142,14 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, "app", "index.html"));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: "deny" }; });
-  win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith("file:")) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
+  // Only the app's own page may load in this window. Dropping a file on the
+  // window used to open that file in place of the app.
+  const page = require("url").pathToFileURL(path.join(__dirname, "app", "index.html")).href;
+  win.webContents.on("will-navigate", (e, url) => {
+    if (url.split(/[?#]/)[0] === page) return;
+    e.preventDefault();
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+  });
 }
 
 function start() {

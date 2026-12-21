@@ -785,6 +785,10 @@ Approved scope: R1.0, R1.1, R1.2, R1.3, R2.1, R2.2, R1.4, with R6.1 done first s
 | F-12 lossy legacy migration | **Removed**. A v2 file now shows the recovery screen; no automatic conversion exists (R2.6) | `core.test.js`, UI U2 |
 | F-15 API key | **No longer applies**: the Assistant and the key were removed (§9.6); an old `key.bin` is deleted at startup | `main-baseline.test.js` |
 | F-17 rules only in UI | Partly: the unsaved new project (S17) is fixed; data-level rule (R4.1) open | UI U10 |
+| F-16 a `file://` page can replace the app | **Partly fixed**: the window loads only the app's own `index.html`, and files dropped on the window are ignored. The per-handler IPC sender check is still open | navigation checked against the real `main.js`; drop walkthrough |
+| F-20 search misses Arabic spelling variants | **Fixed**: search ignores diacritics and tatweel and treats أ/إ/آ/ا, ى/ي, ة/ه, ؤ/و, ئ/ي and Arabic digits alike; phone numbers match without spaces; it also searches step names, small steps, trial goals and contact type, and shows true counts | walkthrough on synthetic data |
+| F-24 contact status side effects | **Fixed**: Signed or Declined keeps the follow-up date (hidden, not due); the status change can be undone. "Follow up in 3 days" still moves Not called to No answer | walkthrough |
+| F-26 date edge cases | **Partly fixed**: an open window now redraws when the date changes (checked every minute and on focus, never while you are typing). The other gaps listed stay | walkthrough with the clock moved past midnight |
 | F-30 stale timers after undo | **Fixed** (edits flushed before undo); `uid()` unchanged | `core.test.js` |
 | All others | Unchanged, as in §4 | |
 
