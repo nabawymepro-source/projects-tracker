@@ -414,3 +414,8 @@ details.trh{margin-top:10px;font-size:13.5px}details.trh summary{cursor:pointer;
 .cl-all{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:13.5px;color:var(--green)}
 .chip.ok{background:light-dark(#e6f3e8,#1f3324);color:var(--green)}
 .xcl{font-size:14px;margin-top:4px}
+
+/* Money */
+.mc .meter.over i{background:var(--late)}
+.warn ul.gl{margin:6px 0 0;padding-inline-start:20px}
+.mrow.pc{grid-template-columns:minmax(0,1.4fr) auto minmax(60px,1fr) auto;gap:10px}.mrow.pc .lnk{font-size:14px;justify-self:start;text-align:start}.mrow.pc .stg{flex:none}

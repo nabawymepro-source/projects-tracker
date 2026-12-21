@@ -135,6 +135,68 @@ function archiveTrial(p, outcome) {
 }
 const OUTCOME = { scale: "Scaled up to active", adjust: "Adjusted, new trial", stop: "Stopped and parked", moved: "Stage changed" };
 
+// Money per project: p.money = { estimate, spend: [{ id, date, amount, note, override }] }.
+// Money spent in small trials counts too, so nothing is entered twice.
+function projectMoney(p) {
+  const own = (p.money?.spend || []).reduce((n, x) => n + (Number(x.amount) || 0), 0);
+  const trial = (trialStats(p)?.spent || 0) + (p.trialHistory || []).reduce((n, h) => n + (Number(h.spent) || 0), 0);
+  const est = p.money?.estimate ?? null, spent = own + trial;
+  return { est, spent, own, trial, left: est !== null ? est - spent : null, pct: est ? Math.min(100, spent / est * 100) : 0, over: est !== null && spent > est };
+}
+const openGates = p => S.tasks.filter(t => t.pid === p.id && t.kind === "gate" && t.status !== "done");
+function moneyCard(p) {
+  if (p.core || p.stage === "parked" && !p.money) return "";
+  const m = projectMoney(p), list = (p.money?.spend || []).slice(-3).reverse(), gates = openGates(p);
+  if (m.est === null && !m.spent && p.stage === "idea") return "";
+  return `<div class="trc mc"><div class="trc-h"><b>Money</b>${m.over ? `<span class="chip late">Over the estimate</span>` : gates.length ? `<span class="chip gate">${plural(gates.length, "open gate")}</span>` : ""}</div>
+    <div class="trm"><span>${m.est !== null ? `${num(m.spent)} of ${num(m.est)} EGP spent` : `${num(m.spent)} EGP spent`}</span>${m.est ? `<span class="meter ${m.over ? "over" : ""}"><i style="width:${m.pct}%"></i></span>` : ""}</div>
+    <p class="small muted">${m.est === null ? "No estimated cost yet." : m.left >= 0 ? `${num(m.left)} EGP left of the estimate.` : `${num(-m.left)} EGP over the estimate.`}${m.trial ? ` Includes ${num(m.trial)} EGP spent in small trials.` : ""}</p>
+    ${list.length ? `<ul class="trl">${list.map(x => `<li dir="auto"><span class="muted">${esc(fd(x.date))}</span> <bdi dir="ltr">${num(x.amount)} EGP</bdi>${x.note ? ` · ${esc(x.note)}` : ""}${x.override ? ` · <span class="c-late">spent before the gates: ${esc(x.override)}</span>` : ""}</li>`).join("")}</ul>` : ""}
+    <div class="xa"><button class="pill sm" data-a="spendLog" data-pid="${esc(p.id)}">Log spending</button><button class="b sm g" data-a="spendEst" data-pid="${esc(p.id)}">${m.est === null ? "Set the estimated cost" : "Edit the estimate"}</button></div></div>`;
+}
+function estimateDlg(p) {
+  dlg(`<h3>Estimated cost</h3><p class="muted">${N(p.name)}</p>
+    <label for="me-v">What the project will need before it pays for itself (EGP)</label><input id="me-v" type="number" min="0" step="500" value="${esc(p.money?.estimate ?? "")}">
+    <p class="small muted">Leave it empty to remove the estimate. The study notes are a good place for the breakdown.</p>
+    <div class="row"><button class="pill" id="me-ok">Save</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  $("me-ok").onclick = () => {
+    const v = $("me-v").value, n = v === "" ? null : Number(v);
+    if (n !== null && !(n >= 0)) return;
+    p.money = { spend: [], ...(p.money || {}), estimate: n }; save(); closeDlg(); render();
+  };
+}
+// Spending is the moment the "no money before the gates" rule matters, so open
+// gates are shown and spending anyway needs a ticked box and a reason.
+function spendDlg(p) {
+  const gates = openGates(p);
+  dlg(`<h3>Log spending</h3><p class="muted">${N(p.name)}</p>
+    ${gates.length ? `<div class="warn">Your rule is to spend no money before a project's gates are passed. ${N(p.name)} still has ${plural(gates.length, "open gate")}:<ul class="gl">${gates.map(g => `<li dir="auto">${esc(g.title)}</li>`).join("")}</ul></div>` : ""}
+    <div class="fields" style="grid-template-columns:1fr 1fr">
+      <div><label for="ms-a">Amount (EGP)</label><input id="ms-a" type="number" min="0" step="any"></div>
+      <div><label for="ms-d">Date</label><input id="ms-d" type="date" value="${today()}"></div>
+      <div style="grid-column:span 2"><label for="ms-n">What for</label><input id="ms-n" dir="auto" placeholder="مثلا: عربون المكان، أول دفعة كتاكيت"></div></div>
+    ${gates.length ? `<label class="pl"><input type="checkbox" id="ms-ok-gates">I decided to spend before the gates are passed</label><input id="ms-why" dir="auto" placeholder="Why, in one line" style="width:100%;margin-top:6px">` : ""}
+    <div class="warn" id="ms-err" hidden></div>
+    <div class="row"><button class="pill" id="ms-ok">Save</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  $("ms-ok").onclick = () => {
+    const amount = Number($("ms-a").value), note = $("ms-n").value.trim(), date = $("ms-d").value || today();
+    const err = m => { $("ms-err").hidden = false; $("ms-err").textContent = m; };
+    if (!(amount > 0)) return err("Enter the amount you spent.");
+    let override = "";
+    if (gates.length) {
+      if (!$("ms-ok-gates").checked) return err("Tick the box if you decided to spend before the gates are passed.");
+      override = $("ms-why").value.trim();
+      if (!override) return err("Write why you are spending before the gates.");
+    }
+    snap("log spending");
+    p.money = { estimate: null, spend: [], ...(p.money || {}) };
+    p.money.spend = [...p.money.spend, { id: uid(), date, amount, note, ...(override ? { override } : {}) }];
+    save(); closeDlg(); render();
+    const m = projectMoney(p);
+    toast(m.over ? `Over the estimate: ${num(m.spent)} of ${num(m.est)} EGP` : `${num(amount)} EGP logged`, true);
+  };
+}
+
 // Days since the last sign of progress, or null if none is recorded.
 function idleDays(p) { const last = lastProgress(p); return last ? days(last, today()) : null; }
 // Ideas and studies waiting for a decision: nothing planned, or untouched for 30+ days.
@@ -412,7 +474,7 @@ function dProject(p) {
       <button class="lnk" data-a="filterG" data-g="${grp(p)}">${N(G(grp(p))?.name)}</button>
       ${cs.length ? `<span class="sep">·</span><button class="lnk" data-a="toContacts" data-pid="${p.id}">${plural(cs.length, "contact")}</button>` : ""}
       ${dn && showDone[p.id] ? `<span class="sep">·</span><button class="lnk" data-a="toggleDone" data-pid="${p.id}">Hide done</button>` : ""}</div>
-    ${trialCard(p)}
+    ${trialCard(p)}${moneyCard(p)}
     <div class="steps" dir="${/[\u0600-\u06FF]/.test(p.phases.map(f => f.name).join("")) ? "rtl" : "ltr"}">${lead && !showE ? `<button class="earlier" data-a="earlier" data-pid="${p.id}">${I("i-chev")}${plural(lead, "earlier step")}</button>` : ""}
       ${phases.filter((ph, i) => showE || i >= lead).map(stepHtml).join("")}
       <button class="earlier" data-a="addPhase" data-pid="${p.id}" style="color:var(--mute)">${I("i-plus")}Add a step</button></div>`;
@@ -1086,6 +1148,14 @@ function rFund() {
       <button class="pill" id="f-add">Log</button></div>
       <p class="small muted">${E.some(e => e.m === tm) ? "This month is logged ✓ Logging the same month again replaces it." : "This month isn't logged yet."}</p></section>
     <section><h2>Months</h2>${E.length ? `<div class="list">${E.slice().reverse().map(e => `<div class="mrow"><span>${esc(fm(e.m))}</span><span class="mb"><i style="width:${e.a / mx * 100}%"></i></span><b>${num(e.a)}</b><button class="b sm g" data-a="delMonth" data-m="${esc(e.m)}">✕</button></div>`).join("")}</div>` : `<p class="muted small">No months logged yet</p>`}</section>`;
+  // Projects with an estimate: how far the savings go.
+  const planned = S.projects.filter(p => !p.core && p.stage !== "parked" && p.money?.estimate != null).map(p => ({ p, m: projectMoney(p) }))
+    .sort((a, b) => ["active", "trial", "paper", "idea"].indexOf(a.p.stage) - ["active", "trial", "paper", "idea"].indexOf(b.p.stage));
+  const need = planned.reduce((n, x) => n + Math.max(0, x.m.left), 0), spentAll = S.projects.reduce((n, p) => n + projectMoney(p).spent, 0);
+  if (planned.length || spentAll) $("main").insertAdjacentHTML("beforeend", `<section><h2>Savings and project costs</h2>
+    <div class="kpis"><div><b>${num(tot)}</b><span>EGP saved</span></div><div><b>${num(need)}</b><span>EGP still needed by planned projects</span></div>
+      <div><b class="${tot >= need ? "c-green" : "c-late"}">${tot >= need ? "Covered" : num(need - tot)}</b><span>${tot >= need ? "your savings cover them" : "EGP short"}</span></div><div><b>${num(spentAll)}</b><span>EGP spent on projects so far</span></div></div>
+    ${planned.length ? `<div class="list">${planned.map(({ p, m }) => `<div class="mrow pc"><button class="lnk" data-a="openP" data-pid="${esc(p.id)}">${N(p.name)}</button><span class="stg s-${p.stage}">${SN[p.stage]}</span><span class="mb"><i style="width:${m.pct}%"></i></span><b><bdi dir="ltr">${num(m.spent)} / ${num(m.est)}</bdi></b></div>`).join("")}</div>` : `<p class="small muted">Give projects an estimated cost on their page to see if your savings cover them.</p>`}</section>`);
   $("f-add").onclick = () => { const m = $("f-m").value, v = $("f-a").value, a = Number(v); if (!m || v === "" || !(a >= 0)) return; const i = S.fund.entries.findIndex(e => e.m === m); if (i >= 0) S.fund.entries[i].a = a; else S.fund.entries.push({ m, a }); save(); render(); };
 }
 
@@ -1096,6 +1166,7 @@ function aiContext(pid) {
     id: p.id, name: p.name, group: G(grp(p))?.name, stage: p.core ? "core (always active)" : SN[p.stage], in_stage_since: p.stageAt || undefined, about: (p.summary || "").slice(0, 600),
     phases: p.phases.map(f => ({ name: f.name, study_notes: (f.note || "").slice(0, pid ? 2000 : 300),
       tasks: S.tasks.filter(t => t.pid === p.id && t.phase === f.id).map(t => ({ title: t.title, status: STN[t.status], due: t.due || undefined, priority: t.priority || undefined, gate: t.kind === "gate" || undefined, done_on: t.doneAt || undefined, stuck_because: t.status === "blocked" ? t.blockedBy || undefined : undefined, notes: pid && t.notes ? t.notes.slice(0, 400) : undefined })) })),
+    money: (m => m.est !== null || m.spent ? { estimated_cost_egp: m.est ?? undefined, spent_egp: m.spent, open_gates: openGates(p).length } : undefined)(projectMoney(p)),
     trial: (x => x ? { testing: x.tr.goal, success_target: x.tr.target ?? undefined, unit: x.tr.unit || undefined, result_so_far: x.got, budget_egp: x.tr.budget ?? undefined, spent_egp: x.spent, ends: x.tr.end, days_left: x.left } : undefined)(trialStats(p)),
     past_trials: (p.trialHistory || []).length ? p.trialHistory.map(h => ({ testing: h.goal, result: h.got, target: h.target ?? undefined, spent_egp: h.spent, decision: OUTCOME[h.outcome] || h.outcome, why: h.note || undefined })) : undefined,
     contacts: Object.fromEntries(CST.map(([k, n]) => [n, S.contacts.filter(c => c.pid === p.id && c.status === k).length]).filter(x => x[1]))
@@ -1173,6 +1244,8 @@ const actions = {
   nextFor: d => nextDlg(P(d.pid)),
   stagePlan: d => { const p = P(d.pid); if (p) stagePlanDlg(p); },
   trialSet: d => { const p = P(d.pid); if (p) trialDlg(p); },
+  spendLog: d => { const p = P(d.pid); if (p) spendDlg(p); },
+  spendEst: d => { const p = P(d.pid); if (p) estimateDlg(p); },
   trialLog: d => { const p = P(d.pid); if (p) trialLogDlg(p); },
   trialEnd: d => { const p = P(d.pid); if (p) trialEndDlg(p); },
   xDone: d => toggleDone(T(d.id), true),
