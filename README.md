@@ -2,11 +2,13 @@
 
 A small Mac desktop app for managing personal projects step by step, from idea to execution. The layout follows the Claude desktop app: a sidebar, a list in the middle, and details on the right.
 
-- **Today:** overdue tasks, today, the next 7 days, and contacts to follow up.
-- **Projects:** Board, Table and List views. Each project moves through Idea → Study → Small trial → Active → Parked. Drag a card to change its stage. At most two projects can be active besides "work & savings".
+- **Today:** the next step of every project in progress, with one-click Done / postpone / "I'm stuck…"; projects with no progress for a week; ideas waiting for a decision; trials that ended. The list on the left keeps overdue, today, the next 7 days and contacts to follow up.
+- **Week:** the next seven days with what is due and who to follow up. Drag undated tasks onto a day to plan the week.
+- **Projects:** Board, Table and List views. Each project moves through Idea → Study → Small trial → Active → Parked. Drag a card to change its stage. At most two projects can be active besides "work & savings". Entering a stage suggests a step-by-step plan for it.
+- **Small trials** have a question, a success number, a spending limit and an end date. When a trial ends you decide to scale up, adjust and try again, or stop, and the result is kept in the project's history.
 - **Steps and tasks** for each project, with study notes, due dates, priorities and decision gates. Marking a project's next step done asks for the one after it.
 - **Contacts:** call status, follow-up dates and notes.
-- **Weekly review** with three questions, and a **fund** tracked against a goal.
+- **Weekly review** project by project (what moved, the next step and its date, one line on where it stands), then three questions. A **fund** tracked against a goal.
 - **Assistant:** Claude (Opus 5.5) plans the week and suggests next steps, using your own Anthropic API key.
 
 Your data is stored in one JSON file on your Mac (`~/Library/Application Support/Projects Tracker/data.json`), with a daily backup next to it. The API key is stored encrypted with the macOS keychain. `desktop/app/seed.js` is only sample data for the first launch.

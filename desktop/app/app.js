@@ -174,7 +174,7 @@ function render() {
   $("dock").hidden = true; $("dock").innerHTML = ""; $("bar").outerHTML = `<div class="bar" id="bar"></div>`;
   if (overviewOn()) rOverview();
   else if (lv) { rList(); rDetail(); }
-  else ({ review: rReview, fund: rFund, assistant: rAssistant })[view]();
+  else ({ week: rWeek, review: rReview, fund: rFund, assistant: rAssistant })[view]();
   rSide();
   for (const el of document.querySelectorAll("textarea.eh")) autosize(el);
 }
@@ -893,11 +893,73 @@ function settingsDlg() {
   $("k-rm").onclick = async () => { await window.store?.setKey(""); closeDlg(); toast("API key removed"); render(); };
 }
 
+/* ================= WEEK ================= */
+// Plan the next seven days: each day shows what is due and who to follow up;
+// the tray lists undated work of every project in progress. Drag a task onto a
+// day (or use "Pick a day") to schedule it; drag it to the tray to unschedule.
+function rWeek() {
+  const t = today(), daysAhead = [...Array(7)].map((_, i) => addDays(t, i));
+  fullBar("Week", `${fd(t)} – ${fd(daysAhead[6])}`, `<button class="b g" data-a="askWeek">${I("i-spark")}Plan my week with Claude</button>`);
+  const open = openT().filter(x => notParked(x.pid));
+  const late = open.filter(x => x.due && x.due < t).sort((a, b) => a.due.localeCompare(b.due));
+  const onDay = d => open.filter(x => x.due === d).sort((a, b) => pr(a) - pr(b));
+  const follow = d => S.contacts.filter(c => c.follow === d && notParked(c.pid) && !["signed", "declined"].includes(c.status));
+  const dayName = d => pd(d).toLocaleDateString("en-GB", { weekday: "long" });
+  const taskCard = x => {
+    const p = P(x.pid);
+    return `<div class="wk-t ${x.status === "blocked" ? "stuck" : ""}" draggable="true" data-wkt="${esc(x.id)}" dir="auto">
+      <input type="checkbox" class="ck" data-ck="${esc(x.id)}" aria-label="Done">
+      <span class="wk-tt"><span class="wk-ti" dir="auto">${esc(x.title)}</span><span class="wk-p" dir="auto">${esc(p?.name || "")}${x.kind === "gate" ? ` · <b>Gate</b>` : ""}${x.status === "blocked" ? ` · <b>Stuck</b>` : ""}</span></span>
+      <button class="b sm g wk-pick" data-a="wkPick" data-id="${esc(x.id)}" title="Pick a day">${I("i-today")}</button></div>`;
+  };
+  const dayBox = d => {
+    const ts = onDay(d), fs = follow(d), n = ts.length + fs.length;
+    return `<div class="wk-day ${d === t ? "today" : ""} ${n ? "" : "free"}" data-wkdrop="${d}"><div class="wk-h"><b>${esc(dayName(d))}</b><span class="muted">${esc(fd(d))}${d === t ? " · Today" : ""}</span>${n > 4 ? `<span class="chip late">Busy</span>` : n ? `<span class="n">${num(n)}</span>` : `<span class="n">Free</span>`}</div>
+      ${n ? `<div class="wk-list">${ts.map(taskCard).join("")}${fs.map(c => `<button class="wk-c" data-a="toContact" data-id="${esc(c.id)}" dir="auto">${I("i-people")}<span>Follow up: ${N(c.name)}</span><span class="muted">${N(P(c.pid)?.name || "")}</span></button>`).join("")}</div>` : ""}</div>`;
+  };
+  // Undated work of projects in progress, grouped by project.
+  const tray = S.projects.filter(inMotion).map(p => ({ p, ts: open.filter(x => x.pid === p.id && !x.due) })).filter(g => g.ts.length);
+  $("main").innerHTML = `<div class="wk">
+    <div class="wk-days">
+      ${late.length ? `<div class="wk-day late" data-wkdrop="${t}"><div class="wk-h"><b>Overdue</b><span class="muted">drop on a day to reschedule</span><span class="chip late">${num(late.length)}</span></div><div class="wk-list">${late.map(taskCard).join("")}</div></div>` : ""}
+      ${daysAhead.map(dayBox).join("")}
+    </div>
+    <div class="wk-tray" data-wkdrop=""><h2>Not scheduled yet</h2><p class="small muted">Drag a task onto a day, or use the calendar button.</p>
+      ${tray.map(({ p, ts }) => `<div class="wk-g"><div class="wk-gh" dir="auto">${N(p.name)}</div>${ts.slice(0, 6).map(taskCard).join("")}${ts.length > 6 ? `<button class="lnk" data-a="openP" data-pid="${esc(p.id)}">and ${plural(ts.length - 6, "more task")}</button>` : ""}</div>`).join("") || `<p class="muted small">Every task of your projects in progress has a date.</p>`}
+    </div></div>`;
+  // drag and drop
+  for (const el of document.querySelectorAll("[data-wkt]")) el.ondragstart = e => { e.dataTransfer.setData("text/plain", el.dataset.wkt); e.dataTransfer.effectAllowed = "move"; el.classList.add("dragging"); };
+  for (const z of document.querySelectorAll("[data-wkdrop]")) {
+    z.ondragover = e => { e.preventDefault(); z.classList.add("over"); };
+    z.ondragleave = e => { if (!z.contains(e.relatedTarget)) z.classList.remove("over"); };
+    z.ondrop = e => { e.preventDefault(); e.stopPropagation(); z.classList.remove("over"); scheduleTask(T(e.dataTransfer.getData("text/plain")), z.dataset.wkdrop); };
+  }
+}
+// Sets (or clears, with "") a task's date from the Week screen. Undoable.
+function scheduleTask(x, d) {
+  if (!x || (x.due || "") === d) return;
+  snap("reschedule");
+  x.due = d; save(); render();
+  toast(d ? `${x.title.slice(0, 40)} → ${dayLabel(d)}` : "Moved to not scheduled", true);
+  const p = P(x.pid);
+  if (!d && p && inMotion(p) && !nextStep(p)) setTimeout(() => nextDlg(p), 150);
+}
+const dayLabel = d => { const n = days(today(), d); return n === 0 ? "today" : n === 1 ? "tomorrow" : pd(d).toLocaleDateString("en-GB", { weekday: "long" }); };
+function wkPickDlg(x) {
+  const t = today();
+  dlg(`<h3>Pick a day</h3><p class="muted">${N(x.title)}</p>
+    <div class="pick">${[...Array(7)].map((_, i) => addDays(t, i)).map(d => `<button class="b" data-day="${d}">${esc(pd(d).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }))}${d === t ? " · today" : ""}</button>`).join("")}</div>
+    <label for="wk-d">Or another date</label><input id="wk-d" type="date" value="${esc(x.due || "")}">
+    <div class="row"><button class="pill" id="wk-ok">Save date</button>${x.due ? `<button class="b g" data-day="">Remove the date</button>` : ""}<button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  for (const b of $("dlg").querySelectorAll("[data-day]")) b.onclick = () => { closeDlg(); scheduleTask(x, b.dataset.day); };
+  $("wk-ok").onclick = () => { const d = $("wk-d").value; if (!d) return; closeDlg(); scheduleTask(x, d); };
+}
+
 /* ================= REVIEW ================= */
 const fullBar = (title, sub, extra = "") => setBar(`<div class="tl"><div><h1>${title}</h1><p>${esc(sub)}</p></div></div>${extra}`);
 function rReview() {
   const t = today(), last = S.reviews[S.reviews.length - 1];
-  fullBar("Weekly review", fdl(t) + (last ? ` · last review ${plural(days(last.date, t), "day")} ago` : " · first review"), `<button class="b g" data-a="askReview">${I("i-spark")}Ask Claude to review my week</button>`);
+  fullBar("Weekly review", fdl(t) + (last ? ` · last review ${plural(days(last.date, t), "day")} ago` : " · first review"), `<button class="b g" data-a="goWeek">${I("i-week")}Plan the week</button><button class="b g" data-a="askReview">${I("i-spark")}Ask Claude to review my week</button>`);
   const weekDone = x => x.status === "done" && x.doneAt && days(x.doneAt, t) <= 7;
   const done = S.tasks.filter(weekDone);
   const late = openT().filter(x => x.due && x.due < t && notParked(x.pid));
@@ -1088,6 +1150,8 @@ const actions = {
   preset: d => { const x = PRESETS.find(y => y[0] === d.k); ai.q = x[2]; if (["next", "gate"].includes(d.k) && !ai.pid) { const a = S.projects.find(p => p.stage === "active" && !p.core); if (a) ai.pid = a.id; } render(); $("ai-q")?.focus(); },
   addSug: d => addSug(+d.i), addAllSug: () => ai.res.tasks.forEach((_, i) => addSug(i)),
   askWeek: () => { ai.pid = ""; askAI(PRESETS[0][2]); },
+  wkPick: d => { const x = T(d.id); if (x) wkPickDlg(x); },
+  goWeek: () => go("week"),
   askReview: () => { const d = S.reviewDraft || {}, pn = d.projects || {}; ai.pid = ""; askAI(PRESETS[4][2] + "\n\nمسودة مراجعتي:\n" + ["did", "stuck", "next"].map(k => d[k] || "").join("\n") + S.projects.filter(p => pn[p.id]).map(p => `\n${p.name}: ${pn[p.id]}`).join("")); },
   askProject: d => { ai.pid = d.pid; ai.q = PRESETS[1][2]; ai.res = null; ai.err = ""; go("assistant"); }
 };
