@@ -97,7 +97,10 @@ const inMotion = p => isLive(p) || p?.stage === "trial";
 // Latest sign of progress: a task done, or the project changing stage.
 function lastProgress(p) {
   let last = p.stageAt || "";
-  for (const t of S.tasks) if (t.pid === p.id && t.doneAt && t.doneAt > last) last = t.doneAt;
+  for (const t of S.tasks) if (t.pid === p.id) {
+    if (t.doneAt && t.doneAt > last) last = t.doneAt;
+    for (const x of t.checklist || []) if (x.doneAt && x.doneAt > last) last = x.doneAt;
+  }
   for (const r of (p.trial && p.trial.results) || []) if (r.date > last) last = r.date;
   return last || null;
 }
@@ -148,6 +151,42 @@ function firstOpen(p) {
   for (const f of p.phases) { const t = S.tasks.find(t => t.pid === p.id && t.phase === f.id && t.status !== "done"); if (t) return t; }
   return null;
 }
+// Small steps inside a task: t.checklist = [{ id, text, done, doneAt }].
+const clCount = t => { const c = t.checklist || []; return { n: c.length, done: c.filter(x => x.done).length }; };
+const clNext = t => (t.checklist || []).find(x => !x.done) || null;
+function checklistHtml(t) {
+  const c = t.checklist || [], { n, done } = clCount(t);
+  const rtl = /[\u0600-\u06FF]/.test(t.title + c.map(x => x.text).join("")) ? "rtl" : "ltr";
+  return `<div class="cl" data-clt="${esc(t.id)}" dir="${rtl}"><div class="cl-h" dir="ltr">Small steps${n ? ` <span class="n">${num(done)}/${num(n)}</span>` : ""}</div>
+    ${c.map(x => `<div class="cl-i ${x.done ? "done" : ""}"><label><input type="checkbox" data-cli="${esc(x.id)}" ${x.done ? "checked" : ""}><span dir="auto">${esc(x.text)}</span></label><button class="cl-x" data-clx="${esc(x.id)}" title="Remove this small step" aria-label="Remove">✕</button></div>`).join("")}
+    <input class="cl-add" data-cladd="${esc(t.id)}" dir="auto" placeholder="${n ? "Add another small step" : "Break it into small steps you can finish in an hour"} (Enter)">
+    ${n && done === n && t.status !== "done" ? `<div class="cl-all">All small steps are done. <button class="pill sm" data-a="doneT" data-id="${esc(t.id)}">Mark the task done</button></div>` : ""}</div>`;
+}
+// Redraws whichever view shows the task, keeping focus in the add field.
+function clRefresh(t, focusAdd) {
+  render(); if (drawerId === t.id) openDrawer(t.id);
+  if (focusAdd) document.querySelector(`[data-cladd="${CSS.escape(t.id)}"]`)?.focus();
+}
+document.addEventListener("change", e => {
+  if (!S) return;
+  const c = e.target.closest?.("[data-cli]"); if (!c) return;
+  const t = T(c.closest("[data-clt]").dataset.clt), x = (t?.checklist || []).find(i => i.id === c.dataset.cli); if (!x) return;
+  x.done = c.checked; x.doneAt = c.checked ? today() : ""; save(); clRefresh(t);
+});
+document.addEventListener("click", e => {
+  if (!S) return;
+  const b = e.target.closest?.("[data-clx]"); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const t = T(b.closest("[data-clt]").dataset.clt); if (!t) return;
+  snap("remove small step"); t.checklist = (t.checklist || []).filter(i => i.id !== b.dataset.clx); save(); clRefresh(t); toast("Small step removed", true);
+});
+document.addEventListener("keydown", e => {
+  if (!S || e.key !== "Enter") return;
+  const a = e.target.closest?.("[data-cladd]"); if (!a || !a.value.trim()) return;
+  e.preventDefault();
+  const t = T(a.dataset.cladd); if (!t) return;
+  t.checklist = [...(t.checklist || []), { id: uid(), text: a.value.trim(), done: false, doneAt: "" }]; save(); clRefresh(t, true);
+});
 function dueInfo(due) {
   if (!due) return null;
   const n = days(today(), due);
@@ -214,7 +253,7 @@ function rSide() {
 $("side").addEventListener("click", e => {
   const g = e.target.closest("[data-g]"); if (g) { pGroup = pGroup === g.dataset.g && view === "projects" ? "" : g.dataset.g; sel.projects = null; if (pMode === "list") pMode = lastOverview; return go("projects"); }
   const a = e.target.closest("[data-go]"); if (a) { pGroup = ""; if (pMode !== "list") { lastOverview = pMode; pMode = "list"; } return openProject(a.dataset.go); }
-  const n = e.target.closest(".nav button"); if (n) { if (n.dataset.v === "projects") { pGroup = ""; pMode = lastOverview; } go(n.dataset.v); }
+  const n = e.target.closest(".nav button"); if (n) { if (n.dataset.v === "projects") { pGroup = ""; pMode = lastOverview; } go(n.dataset.v, n.dataset.v === "today" ? null : undefined); }
 });
 
 /* ================= list items ================= */
@@ -232,7 +271,7 @@ function tItem(t, k = "t") {
   const d = dueInfo(t.due), p = P(t.pid), id = k === "t" ? t.id : "t:" + t.id;
   return `<div class="it" data-sel="${esc(id)}" aria-current="${sel[view] === id}"><input type="checkbox" class="ck" data-ck="${esc(t.id)}" ${t.status === "done" ? "checked" : ""} aria-label="Done"><div class="bd">
     <div class="l1"><span class="ti" dir="auto">${esc(t.title)}</span>${d ? `<span class="tm ${d.c === "late" ? "late" : ""}">${esc(d.s)}</span>` : ""}</div>
-    <div class="l2"><span class="x c-${p ? stg(p) : "idea"}">${N(p ? p.name : "")}</span>${t.kind === "gate" ? `<span class="chip gate">Gate</span>` : ""}${t.status !== "todo" && t.status !== "done" ? `<span class="${STC[t.status]}">${STN[t.status]}</span>` : ""}</div></div></div>`;
+    <div class="l2"><span class="x c-${p ? stg(p) : "idea"}">${N(p ? p.name : "")}</span>${t.kind === "gate" ? `<span class="chip gate">Gate</span>` : ""}${t.status !== "todo" && t.status !== "done" ? `<span class="${STC[t.status]}">${STN[t.status]}</span>` : ""}${clCount(t).n ? `<span>${num(clCount(t).done)}/${num(clCount(t).n)}</span>` : ""}</div></div></div>`;
 }
 function cItem(c, k = "c") {
   const id = k === "c" ? c.id : "c:" + c.id, late = c.follow && c.follow < today() && !["signed", "declined"].includes(c.status);
@@ -396,6 +435,7 @@ function taskRow(t) {
   if (["doing", "blocked", "onhold"].includes(t.status)) chips.push(`<span class="chip ${t.status}">${STN[t.status]}</span>`);
   if (t.status === "blocked" && t.blockedBy) chips.push(`<span dir="auto">${esc(t.blockedBy)}</span>`);
   if (t.priority === "urgent" || t.priority === "high") chips.push(`<span class="chip ${t.priority === "urgent" ? "late" : ""}">${t.priority === "urgent" ? "Urgent" : "High"}</span>`);
+  { const c = clCount(t); if (c.n) chips.push(`<span class="chip ${c.done === c.n ? "ok" : ""}">${num(c.done)}/${num(c.n)} small steps</span>`); }
   if (t.notes) chips.push(`<span>Notes</span>`);
   return `<div class="tr${t.status === "done" ? " done" : ""}" data-t="${esc(t.id)}"><input type="checkbox" class="ck" data-ck="${esc(t.id)}" ${t.status === "done" ? "checked" : ""} aria-label="Done">
     <span class="tt"><span class="ti" dir="auto" style="display:block">${esc(t.title)}</span>${chips.length ? `<span class="meta">${chips.join("")}</span>` : ""}</span></div>`;
@@ -449,7 +489,7 @@ function dOverview() {
     if (ns) {
       const d = dueInfo(ns.due);
       return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip ${d.c}">${esc(d.t)}</span></div>${trialRow(p)}
-        <div class="xt" dir="auto">${esc(ns.title)}</div>
+        <div class="xt" dir="auto">${esc(ns.title)}</div>${clNext(ns) ? `<div class="xcl" dir="auto"><span class="muted">${num(clCount(ns).done)}/${num(clCount(ns).n)} ·</span> ${esc(clNext(ns).text)}</div>` : ""}
         <div class="xa"><button class="pill sm" data-a="xDone" data-id="${esc(ns.id)}">${I("i-check")}Done</button>
           <button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="1">Tomorrow</button><button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="3">In 3 days</button><button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="7">Next week</button>
           <button class="b sm g" data-a="xStuck" data-id="${esc(ns.id)}"><bdi dir="ltr">I'm stuck…</bdi></button>${parkBtn(p)}</div></div>`;
@@ -595,10 +635,11 @@ function stuckDlg(t) {
 }
 function dTask(t) {
   const p = P(t.pid), f = p?.phases.find(x => x.id === t.phase), d = dueInfo(t.due);
-  navBar(`<button class="b g" data-a="openP" data-pid="${t.pid}">Open project</button><button class="ib" data-a="tmenu" data-id="${esc(t.id)}" title="More">${I("i-more")}</button>`);
+  navBar(`${view === "today" ? `<button class="b g" data-a="todayPlan" style="margin-right:auto">${I("i-left")}Today's plan</button>` : ""}<button class="b g" data-a="openP" data-pid="${t.pid}">Open project</button><button class="ib" data-a="tmenu" data-id="${esc(t.id)}" title="More">${I("i-more")}</button>`);
   $("main").innerHTML = `<div class="doc-h"><textarea class="eh t1" id="t-title" dir="auto" rows="1">${esc(t.title)}</textarea></div>
     <div class="status"><span class="st ${STC[t.status]}">${STN[t.status]}</span>${d && t.status !== "done" ? `<span class="sep">·</span><span class="chip ${d.c}">${esc(d.t)}</span>` : ""}${t.kind === "gate" ? `<span class="sep">·</span><span class="chip gate">Gate · decision</span>` : ""}
       <span class="sep">·</span><button class="lnk" data-a="openP" data-pid="${t.pid}">${N(p?.name)}</button>${f ? `<span class="sep">·</span><span>${N(f.name)}</span>` : ""}${t.doneAt ? `<span class="sep">·</span><span>Done ${esc(fd(t.doneAt))}</span>` : ""}</div>
+    ${checklistHtml(t)}
     <div class="bubble" style="padding:12px 16px"><textarea class="eh" id="t-notes" dir="auto" style="min-height:120px;font-size:15px;line-height:1.75;margin:0;width:100%" placeholder="Notes, numbers, what you learned…">${esc(t.notes)}</textarea></div>
     <div class="fields">
       <div><label for="t-due">Due</label><input type="date" id="t-due" value="${esc(t.due)}"></div>
@@ -735,6 +776,7 @@ function openDrawer(id) {
       <div><label for="d-due">Due</label><input type="date" id="d-due" value="${esc(t.due)}"></div>
       <div><label for="d-pri">Priority</label><select id="d-pri">${PRIS.map(([k, n]) => `<option value="${k}" ${t.priority === k ? "selected" : ""}>${n}</option>`).join("")}</select></div>
       <div><label for="d-kind">Type</label><select id="d-kind"><option value="task">Task</option><option value="gate" ${t.kind === "gate" ? "selected" : ""}>Gate (decision)</option></select></div></div>
+    ${checklistHtml(t)}
     <div class="bubble" style="padding:12px 16px"><textarea class="eh" id="d-notes" dir="auto" style="min-height:200px;font-size:15px;line-height:1.75;margin:0;width:100%" placeholder="Notes…">${esc(t.notes)}</textarea></div>
     <div class="row">${t.status === "done" ? `<button class="pill" data-a="reopenT" data-id="${esc(t.id)}">Reopen</button>` : `<button class="pill" data-a="doneT" data-id="${esc(t.id)}">Mark as Done</button>`}<button class="b g" data-a="delTask" data-id="${esc(t.id)}" style="margin-left:auto">Delete</button></div>`;
   dr.hidden = false;
@@ -1167,6 +1209,7 @@ const actions = {
   askWeek: () => { ai.pid = ""; askAI(PRESETS[0][2]); },
   wkPick: d => { const x = T(d.id); if (x) wkPickDlg(x); },
   goWeek: () => go("week"),
+  todayPlan: () => go("today", null),
   askReview: () => { const d = S.reviewDraft || {}, pn = d.projects || {}; ai.pid = ""; askAI(PRESETS[4][2] + "\n\nمسودة مراجعتي:\n" + ["did", "stuck", "next"].map(k => d[k] || "").join("\n") + S.projects.filter(p => pn[p.id]).map(p => `\n${p.name}: ${pn[p.id]}`).join("")); },
   askProject: d => { ai.pid = d.pid; ai.q = PRESETS[1][2]; ai.res = null; ai.err = ""; go("assistant"); }
 };
