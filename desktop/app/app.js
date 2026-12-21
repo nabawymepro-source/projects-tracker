@@ -886,11 +886,26 @@ function settingsDlg() {
     <label for="k-v">Anthropic API key</label><input id="k-v" type="password" placeholder="sk-ant-…" autocomplete="off">
     <p class="small muted">Used only by the Assistant. Stored encrypted in your Mac's keychain, never in the data file. Get a key at console.anthropic.com → API keys; usage is billed to that account.</p>
     <div class="row"><button class="pill" id="k-ok">Save key</button><button class="b" data-a="console">Open console.anthropic.com</button><button class="b g" id="k-rm">Remove key</button></div>
+    <label style="margin-top:22px">Morning reminder</label>
+    <label class="pl"><input type="checkbox" id="r-on" ${(S.settings?.reminder?.on) ? "checked" : ""}>Remind me every morning at <input type="time" id="r-t" value="${esc(S.settings?.reminder?.time || "08:00")}" style="width:auto"></label>
+    <label class="pl"><input type="checkbox" id="r-login">Open Projects Tracker when I log in to my Mac</label>
+    <p class="small muted">A notification lists today's steps, overdue work, trials that ended and follow-ups; clicking it opens Today. The app has to be running: closing the window keeps it running, quitting with ⌘Q stops the reminder.</p>
+    <div class="row"><button class="b" id="r-test">Send a test reminder now</button><span class="small muted" id="r-msg"></span></div>
     <label style="margin-top:22px">Your data</label>
     <p class="small muted">Saved in a file on this Mac, with a daily backup next to it. Starting data: ${esc(S.importedAt || "")}.</p>
     <div class="row"><button class="b" data-a="reveal">Show data file</button><button class="b g" data-a="closeDlg">Close</button></div>`);
   $("k-ok").onclick = async () => { const v = $("k-v").value.trim(); if (!v) return; await window.store?.setKey(v); closeDlg(); toast("API key saved"); render(); };
   $("k-rm").onclick = async () => { await window.store?.setKey(""); closeDlg(); toast("API key removed"); render(); };
+  const setReminder = () => { S.settings = { ...(S.settings || {}), reminder: { on: $("r-on").checked, time: $("r-t").value || "08:00" } }; save(); };
+  $("r-on").onchange = setReminder; $("r-t").onchange = setReminder;
+  if (window.store?.loginItem) window.store.loginItem().then(on => { if ($("r-login")) $("r-login").checked = !!on; }).catch(() => {});
+  else $("r-login").disabled = true;
+  $("r-login").onchange = e => window.store?.loginItem?.(e.target.checked).then(on => { e.target.checked = !!on; toast(on ? "Opens when you log in" : "Won't open at login"); });
+  $("r-test").onclick = async () => {
+    writeNow(); // make sure the reminder reads the latest data
+    const r = await window.store?.reminderTest?.().catch(() => null);
+    $("r-msg").textContent = r && r.ok ? "Sent. Check the notification in the corner of the screen." : "Notifications are not available here.";
+  };
 }
 
 /* ================= WEEK ================= */
@@ -1251,6 +1266,7 @@ function setStoreLabel(info) {
     setStoreLabel(null); render(); return;
   }
   if (window.store.mac) document.body.classList.add("desk");
+  try { window.store.onNavigate?.(v => { if (S && ["today", "week"].includes(v)) go(v); }); } catch {}
   const info = window.store.info ? await window.store.info().catch(() => null) : null;
   let r;
   try { r = await window.store.load(); } catch { r = null; }

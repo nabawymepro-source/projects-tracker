@@ -82,5 +82,24 @@
     };
   }
 
-  return { CURRENT_VERSION, classifyData, createUndoSlot, createDeferredEdits };
+  // What the morning reminder says for `day` (YYYY-MM-DD): steps due today and
+  // overdue (projects not parked), trials past their end date, follow-ups due,
+  // and projects in progress without a dated next step.
+  function morningSummary(d, day) {
+    const parked = new Set(d.projects.filter(p => p.stage === "parked").map(p => p.id));
+    const name = id => (d.projects.find(p => p.id === id) || {}).name || "";
+    const open = d.tasks.filter(t => t.status !== "done" && !parked.has(t.pid));
+    const late = open.filter(t => t.due && t.due < day).sort((a, b) => a.due.localeCompare(b.due));
+    const now = open.filter(t => t.due === day);
+    const trials = d.projects.filter(p => p.stage === "trial" && p.trial && p.trial.end && p.trial.end < day);
+    const follow = d.contacts.filter(c => c.follow && c.follow <= day && !parked.has(c.pid) && !["signed", "declined"].includes(c.status));
+    const moving = d.projects.filter(p => p.core || p.stage === "active" || p.stage === "trial");
+    const noNext = moving.filter(p => !open.some(t => t.pid === p.id && t.due && !["blocked", "onhold"].includes(t.status)));
+    const lines = [...now, ...late].slice(0, 3).map(t => `${t.title} (${name(t.pid)})`);
+    for (const p of trials.slice(0, 1)) lines.push(`Trial ended: ${p.name}`);
+    return { today: now.length, late: late.length, trialsEnded: trials.length, follow: follow.length, noNext: noNext.length, lines,
+      empty: !now.length && !late.length && !trials.length && !follow.length };
+  }
+
+  return { CURRENT_VERSION, classifyData, createUndoSlot, createDeferredEdits, morningSummary };
 });

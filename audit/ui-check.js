@@ -70,6 +70,7 @@ async function boot(id, files = {}, { now = NOW, testFolder = false } = {}) {
     window.__syncSent = [];
     const fakeIpc = {
       invoke: (ch, ...a) => window.__ptInvoke(ch, ...a),
+      on: () => {},
       sendSync: (ch, ...a) => { window.__syncSent.push([ch, ...a]); window.__ptSendSyncLog(ch, ...a); return { ok: true }; }
     };
     const fakeRequire = m => { if (m !== "electron") throw new Error("preload may only require electron"); return { contextBridge: { exposeInMainWorld: (k, v) => { window[k] = Object.freeze(v); } }, ipcRenderer: fakeIpc }; };

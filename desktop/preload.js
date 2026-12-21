@@ -11,5 +11,10 @@ contextBridge.exposeInMainWorld("store", {
   setKey: (k) => ipcRenderer.invoke("key:set", k),
   ask: (payload) => ipcRenderer.invoke("ai:ask", payload),
   info: () => ipcRenderer.invoke("app:info"),
+  reminderTest: () => ipcRenderer.invoke("reminder:test"),
+  // With true/false sets "open at login"; always returns the current setting.
+  loginItem: (on) => ipcRenderer.invoke("app:login-item", on),
+  // The main process asks the page to show a view (e.g. a reminder was clicked).
+  onNavigate: (cb) => { ipcRenderer.on("nav:go", (_e, v) => cb(v)); },
   mac: process.platform === "darwin"
 });
