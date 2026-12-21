@@ -997,6 +997,11 @@ function setStage(p, st) {
   else if (STAGE_PLAN[st]) stagePlanDlg(p, st);
   else if (inMotion(p) && !nextStep(p)) nextDlg(p);
 }
+// Asks before a destructive action. `body` is HTML built by the caller.
+function confirmDlg(title, body, okLabel, onOk) {
+  dlg(`<h3>${esc(title)}</h3>${body}<div class="row"><button class="pill danger" id="cf-ok">${esc(okLabel)}</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  $("cf-ok").onclick = () => { closeDlg(); onOk(); };
+}
 function textDlg(title, value, onSave, opts = {}) {
   dlg(`<h3>${esc(title)}</h3>${opts.area ? `<textarea id="x-v" dir="auto" style="min-height:300px;margin-top:10px">${esc(value)}</textarea>` : `<input id="x-v" dir="auto" value="${esc(value)}" style="margin-top:10px">`}
     <div class="row"><button class="pill" id="x-ok">Save</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
@@ -1239,7 +1244,14 @@ const actions = {
   toggleDone: d => { showDone[d.pid] = !showDone[d.pid]; render(); },
   addPhase: d => textDlg("New step", "", v => { if (v.trim()) P(d.pid).phases.push({ id: uid(), name: v.trim(), note: "" }); }),
   renamePhase: d => { const f = P(d.pid).phases.find(x => x.id === d.f); textDlg("Step name", f.name, v => { if (v.trim()) f.name = v.trim(); }); },
-  delPhase: d => { const p = P(d.pid); if (p.phases.length < 2) return; p.phases = p.phases.filter(x => x.id !== d.f); save(); render(); },
+  // Deleting a step deletes its study notes too: ask first when there are any, and allow undo.
+  delPhase: d => {
+    const p = P(d.pid), f = p && p.phases.find(x => x.id === d.f); if (!f || p.phases.length < 2) return;
+    const del = () => { snap("delete step"); p.phases = p.phases.filter(x => x.id !== f.id); save(); render(); toast(`Step deleted: ${f.name}`, true); };
+    const note = (f.note || "").trim();
+    if (!note) return del();
+    confirmDlg(`Delete the step "${f.name}"?`, `<p>Its study notes will be deleted with it:</p><div class="bubble cf-prev" dir="auto">${esc(note.length > 240 ? note.slice(0, 240) + "…" : note)}</div><p class="small muted">You can undo right after.</p>`, "Delete the step and its notes", del);
+  },
   editNote: d => { const f = P(d.pid).phases.find(x => x.id === d.f); textDlg("Study · " + f.name, f.note || "", v => { f.note = v; }, { area: 1 }); },
   pmenu: d => { const p = P(d.pid); menuDlg(p.name, [
     ["Add a step", () => actions.addPhase(d)],

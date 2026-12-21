@@ -414,3 +414,7 @@ details.trh{margin-top:10px;font-size:13.5px}details.trh summary{cursor:pointer;
 .mc .meter.over i{background:var(--late)}
 .warn ul.gl{margin:6px 0 0;padding-inline-start:20px}
 .mrow.pc{grid-template-columns:minmax(0,1.4fr) auto minmax(60px,1fr) auto;gap:10px}.mrow.pc .lnk{font-size:14px;justify-self:start;text-align:start}.mrow.pc .stg{flex:none}
+
+/* Confirmations */
+.pill.danger{background:var(--late);color:#fff}
+.cf-prev{padding:10px 14px;font-size:13.5px;white-space:pre-wrap;max-height:160px;overflow:auto}
