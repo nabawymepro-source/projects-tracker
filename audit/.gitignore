@@ -1,0 +1,3 @@
+# Outputs of the audit harnesses. Synthetic data only, but never commit run output.
+*-results*.json
+userdata-main-test/
