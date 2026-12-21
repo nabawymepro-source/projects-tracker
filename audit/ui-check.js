@@ -157,12 +157,12 @@ const scenarios = {
     if (await visible(b.page, "#ov")) await b.page.click('[data-a="closeDlg"]');
     await b.page.click('#nav button[data-v="fund"]');
     await b.page.fill("#f-m", "2026-12"); await b.page.fill("#f-a", "5000"); await b.page.click("#f-add"); await b.page.waitForTimeout(400);
-    const toastGone = !(await visible(b.page, '#toast [data-a="undo"]'));
     await b.page.click('#nav button[data-v="review"]');
-    await b.page.keyboard.press("Control+z"); await b.page.waitForTimeout(600);
+    await b.page.keyboard.press("Control+z"); await b.page.waitForTimeout(600);   // undoes the fund entry, the latest change
+    await b.page.keyboard.press("Control+z"); await b.page.waitForTimeout(600);   // only one level: nothing more
     const d = b.data();
-    rec("U7", undoShown === 1 && toastGone && d.fund.entries.length === 2 && d.tasks.find(t => t.id === "tA1").status === "done",
-      "after a newer change, the undo button disappears and Cmd+Z reverts nothing", { fund: d.fund.entries.length, tA1: d.tasks.find(t => t.id === "tA1").status });
+    rec("U7", undoShown === 1 && d.fund.entries.length === 1 && d.tasks.find(t => t.id === "tA1").status === "done",
+      "Cmd+Z undoes only the latest change (the fund entry); the earlier task stays done", { fund: d.fund.entries.length, tA1: d.tasks.find(t => t.id === "tA1").status });
     await b.ctx.close();
   },
   async "U8 undo reverts exactly the last change"() {
@@ -180,10 +180,13 @@ const scenarios = {
     const b = await boot("U9", { "data.json": JSON.stringify(good()) });
     await b.page.click('#nav button[data-v="projects"]'); await b.page.waitForTimeout(300);
     await b.page.click('[data-open="pA"]'); await b.page.waitForTimeout(300);
-    await b.page.click('[data-a="pmenu"]'); await b.page.click('#dlg button:has-text("Delete project")'); await b.page.waitForTimeout(500);
-    const deleted = !b.data().projects.some(p => p.id === "pA");
+    await b.page.click('[data-a="pmenu"]'); await b.page.click('#dlg button:has-text("Delete project")'); await b.page.waitForTimeout(300);
+    const askedFirst = b.data().projects.some(p => p.id === "pA") && await b.page.isVisible("#cf-ok");
+    const c = await b.page.$('#dlg [name="dp-c"][value="delete"]'); if (c) await c.check();
+    await b.page.click("#cf-ok"); await b.page.waitForTimeout(500);
+    const deleted = askedFirst && !b.data().projects.some(p => p.id === "pA");
     await b.page.click('#toast [data-a="undo"]'); await b.page.waitForTimeout(600);
-    rec("U9", deleted && JSON.stringify(b.data()) === JSON.stringify(good()), "project, its tasks and its contact all come back");
+    rec("U9", deleted && JSON.stringify(b.data()) === JSON.stringify(good()), "asks first; project, its tasks and its contact all come back");
     await b.ctx.close();
   },
   async "U10 a new project is saved even when the active slots are full"() {

@@ -355,7 +355,9 @@ ul.rv-past{margin:8px 0 0;padding-inline-start:18px;font-size:13.5px;display:gri
 /* Stage plan dialog */
 .plan{display:grid;gap:6px;margin:12px 0 4px}
 .pl{display:flex;align-items:center;gap:8px;margin:0;font-weight:400}
-.pl input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--clay-bg)}
+.pl input:is([type=checkbox],[type=radio]){width:16px;height:16px;flex:none;margin:0;accent-color:var(--clay-bg)}
+.pl + .pl{margin-top:8px}.plan .pl + .pl{margin-top:0}
+.pl select{flex:0 1 auto;min-width:140px;max-width:260px}
 .pl .pl-t{flex:1;width:auto;font-size:14px}
 .pl .pl-t:disabled{color:var(--mute);background:var(--soft)}
 .dlg:has(.plan){width:min(640px,100%)}

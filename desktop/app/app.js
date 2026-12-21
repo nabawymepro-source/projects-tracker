@@ -998,9 +998,30 @@ function setStage(p, st) {
   else if (inMotion(p) && !nextStep(p)) nextDlg(p);
 }
 // Asks before a destructive action. `body` is HTML built by the caller.
-function confirmDlg(title, body, okLabel, onOk) {
+// `collect(dialog)` can read the dialog's fields before it closes.
+function confirmDlg(title, body, okLabel, onOk, collect) {
   dlg(`<h3>${esc(title)}</h3>${body}<div class="row"><button class="pill danger" id="cf-ok">${esc(okLabel)}</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
-  $("cf-ok").onclick = () => { closeDlg(); onOk(); };
+  $("cf-ok").onclick = () => { const v = collect ? collect($("dlg")) : undefined; closeDlg(); onOk(v); };
+}
+// Deleting a project removes its tasks; its contacts are kept by default
+// (moved to another project) unless the user chooses to delete them.
+function deleteProjectDlg(p) {
+  const ts = S.tasks.filter(t => t.pid === p.id), cs = S.contacts.filter(c => c.pid === p.id), others = S.projects.filter(x => x.id !== p.id);
+  const done = ts.filter(t => t.status === "done").length, spent = projectMoney(p).spent, trials = (p.trialHistory || []).length + (p.trial ? 1 : 0);
+  const what = [ts.length && `${plural(ts.length, "task")}${done ? ` (${num(done)} done)` : ""}`, p.phases.some(f => (f.note || "").trim()) && "its study notes", trials && plural(trials, "trial"), spent && `${num(spent)} EGP of spending records`].filter(Boolean);
+  const body = `<p>${what.length ? `This deletes the project with ${what.join(", ")}.` : "This deletes the project."}</p>
+    ${cs.length ? `<label>Its ${plural(cs.length, "contact")}</label>
+      <label class="pl"><input type="radio" name="dp-c" value="keep" checked>Keep ${cs.length === 1 ? "it, move it" : "them, move them"} to <select id="dp-to">${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></label>
+      <label class="pl"><input type="radio" name="dp-c" value="delete">Delete ${cs.length === 1 ? "it" : "them"} too</label>` : ""}
+    <p class="small muted">You can undo right after.</p>`;
+  confirmDlg(`Delete "${p.name}"?`, body, "Delete the project", v => {
+    snap("delete project");
+    S.tasks = S.tasks.filter(t => t.pid !== p.id);
+    if (v.keep && v.to) for (const c of S.contacts) { if (c.pid === p.id) c.pid = v.to; }
+    else S.contacts = S.contacts.filter(c => c.pid !== p.id);
+    S.projects = S.projects.filter(x => x !== p); sel.projects = null; save(); render();
+    toast(cs.length && v.keep ? `Project deleted; ${plural(cs.length, "contact")} moved to ${P(v.to)?.name || ""}` : "Project deleted", true);
+  }, box => ({ keep: !cs.length || box.querySelector('[name="dp-c"]:checked')?.value === "keep", to: box.querySelector("#dp-to")?.value }));
 }
 function textDlg(title, value, onSave, opts = {}) {
   dlg(`<h3>${esc(title)}</h3>${opts.area ? `<textarea id="x-v" dir="auto" style="min-height:300px;margin-top:10px">${esc(value)}</textarea>` : `<input id="x-v" dir="auto" value="${esc(value)}" style="margin-top:10px">`}
@@ -1193,7 +1214,7 @@ function rFund() {
       <div><label for="f-m">Month</label><input type="month" id="f-m" value="${tm}"></div>
       <div><label for="f-a">Put into the fund (EGP)</label><input type="number" id="f-a" min="0" step="100"></div>
       <button class="pill" id="f-add">Log</button></div>
-      <p class="small muted">${E.some(e => e.m === tm) ? "This month is logged ✓ Logging the same month again replaces it." : "This month isn't logged yet."}</p></section>
+      <p class="small muted">${E.some(e => e.m === tm) ? "This month is logged ✓ Logging it again asks whether to add or replace." : "This month isn't logged yet."}</p></section>
     <section><h2>Months</h2>${E.length ? `<div class="list">${E.slice().reverse().map(e => `<div class="mrow"><span>${esc(fm(e.m))}</span><span class="mb"><i style="width:${e.a / mx * 100}%"></i></span><b>${num(e.a)}</b><button class="b sm g" data-a="delMonth" data-m="${esc(e.m)}">✕</button></div>`).join("")}</div>` : `<p class="muted small">No months logged yet</p>`}</section>`;
   // Projects with an estimate: how far the savings go.
   const planned = S.projects.filter(p => !p.core && p.stage !== "parked" && p.money?.estimate != null).map(p => ({ p, m: projectMoney(p) }))
@@ -1203,7 +1224,18 @@ function rFund() {
     <div class="kpis"><div><b>${num(tot)}</b><span>EGP saved</span></div><div><b>${num(need)}</b><span>EGP still needed by planned projects</span></div>
       <div><b class="${tot >= need ? "c-green" : "c-late"}">${tot >= need ? "Covered" : num(need - tot)}</b><span>${tot >= need ? "your savings cover them" : "EGP short"}</span></div><div><b>${num(spentAll)}</b><span>EGP spent on projects so far</span></div></div>
     ${planned.length ? `<div class="list">${planned.map(({ p, m }) => `<div class="mrow pc"><button class="lnk" data-a="openP" data-pid="${esc(p.id)}">${N(p.name)}</button><span class="stg s-${p.stage}">${SN[p.stage]}</span><span class="mb"><i style="width:${m.pct}%"></i></span><b><bdi dir="ltr">${num(m.spent)} / ${num(m.est)}</bdi></b></div>`).join("")}</div>` : `<p class="small muted">Give projects an estimated cost on their page to see if your savings cover them.</p>`}</section>`);
-  $("f-add").onclick = () => { const m = $("f-m").value, v = $("f-a").value, a = Number(v); if (!m || v === "" || !(a >= 0)) return; const i = S.fund.entries.findIndex(e => e.m === m); if (i >= 0) S.fund.entries[i].a = a; else S.fund.entries.push({ m, a }); save(); render(); };
+  $("f-add").onclick = () => {
+    const m = $("f-m").value, v = $("f-a").value, a = Number(v); if (!m || v === "" || !(a >= 0)) return;
+    const e = S.fund.entries.find(x => x.m === m);
+    if (!e) { snap("log month"); S.fund.entries.push({ m, a }); save(); render(); toast(`${fm(m)}: ${num(a)} EGP logged`, true); return; }
+    if (Number(e.a) === a) return toast(`${fm(m)} is already ${num(a)} EGP`);
+    const set = (n, how) => { closeDlg(); snap("change month"); const old = e.a; e.a = n; save(); render(); toast(`${fm(m)}: ${num(old)} → ${num(n)} EGP (${how})`, true); };
+    dlg(`<h3>${esc(fm(m))} is already logged</h3><p>It shows <b>${num(e.a)} EGP</b>. What should <b>${num(a)} EGP</b> do?</p>
+      <div class="pick"><button class="b" id="fm-add">Add it: ${num(e.a)} + ${num(a)} = ${num(Number(e.a) + a)} EGP</button><button class="b" id="fm-rep">Replace it: the month becomes ${num(a)} EGP</button></div>
+      <div class="row"><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+    $("fm-add").onclick = () => set(Number(e.a) + a, "added");
+    $("fm-rep").onclick = () => set(a, "replaced");
+  };
 }
 
 /* ================= actions ================= */
@@ -1256,7 +1288,7 @@ const actions = {
   pmenu: d => { const p = P(d.pid); menuDlg(p.name, [
     ["Add a step", () => actions.addPhase(d)],
     ...(S.groups || []).filter(g => g.id !== grp(p)).map(g => [`Move to ${N(g.name)}`, () => { p.group = g.id; save(); render(); }]),
-    ...(p.core ? [] : [["Delete project", () => { snap(); S.tasks = S.tasks.filter(t => t.pid !== p.id); S.contacts = S.contacts.filter(c => c.pid !== p.id); S.projects = S.projects.filter(x => x !== p); sel.projects = null; save(); render(); toast("Project deleted", true); }]])]); },
+    ...(p.core ? [] : [["Delete project…", () => deleteProjectDlg(p)]])]); },
   tmenu: d => { const t = T(d.id); menuDlg(t.title, [["Delete task", () => { snap(); S.tasks = S.tasks.filter(x => x !== t); sel.today = null; save(); render(); toast("Task deleted", true); }]]); },
   cmenu: d => { const c = C(d.id); menuDlg(c.name, [["Delete contact", () => { snap(); S.contacts = S.contacts.filter(x => x !== c); sel.contacts = null; save(); render(); toast("Contact deleted", true); }]]); },
   delMonth: d => { snap(); S.fund.entries = S.fund.entries.filter(x => x.m !== d.m); save(); render(); toast("Month removed", true); },
