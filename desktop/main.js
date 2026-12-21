@@ -2,19 +2,47 @@ const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage } = require("elect
 const path = require("path");
 const Anthropic = require("@anthropic-ai/sdk");
 const storage = require("./storage");
+const { TEST_DIR_ENV, resolveTestDataDir } = require("./paths");
 
 const dir = () => app.getPath("userData");
 
-/* ---------- data file ---------- */
-ipcMain.handle("store:load", () => storage.loadData(dir()));
-ipcMain.handle("store:save", (_e, json) => storage.saveData(dir(), json));
-ipcMain.handle("store:reveal", () => shell.showItemInFolder(storage.files(dir()).data));
-ipcMain.handle("open:url", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+/* ---------- data folder ---------- */
+// The real data lives in userData (~/Library/Application Support/Projects Tracker).
+// PROJECTS_TRACKER_TEST_DATA_DIR points the app at an isolated test folder
+// instead (rules in paths.js). If that request is unsafe, the app does not
+// start at all rather than fall back to the real folder.
+let testMode = false;
+function chooseDataFolder() {
+  const requested = process.env[TEST_DIR_ENV];
+  if (requested === undefined || requested === "") return true;
+  try {
+    const testDir = resolveTestDataDir(requested, app.getPath("userData"));
+    app.setPath("userData", testDir);
+    testMode = true;
+    console.log(`[Projects Tracker] TEST MODE: data folder is ${testDir}`);
+    return true;
+  } catch (err) {
+    console.error(`[Projects Tracker] ${err.message} Not starting, so the real data folder is not used.`);
+    app.exit(78);
+    return false;
+  }
+}
 
-/* ---------- API key (encrypted with the macOS keychain) ---------- */
+function registerIpc() {
+  /* ---------- data file ---------- */
+  ipcMain.handle("store:load", () => storage.loadData(dir()));
+  ipcMain.handle("store:save", (_e, json) => storage.saveData(dir(), json));
+  ipcMain.handle("store:reveal", () => shell.showItemInFolder(storage.files(dir()).data));
+  ipcMain.handle("open:url", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+  ipcMain.handle("app:info", () => ({ testMode }));
+
+  /* ---------- API key (encrypted with the macOS keychain) ---------- */
+  ipcMain.handle("key:has", () => !!readKey());
+  ipcMain.handle("key:set", (_e, key) => storage.writeKey(dir(), safeStorage, key));
+
+  ipcMain.handle("ai:ask", askClaude);
+}
 const readKey = () => storage.readKey(dir(), safeStorage);
-ipcMain.handle("key:has", () => !!readKey());
-ipcMain.handle("key:set", (_e, key) => storage.writeKey(dir(), safeStorage, key));
 
 /* ---------- Claude ---------- */
 const SCHEMA = {
@@ -45,7 +73,7 @@ House rules they chose: at most two active projects besides "work & savings"; ev
 Answer in Egyptian Arabic, plainly and briefly, like a practical friend who knows small business and farming in Egypt. Use the numbers and notes in the data; say when a number is an estimate. Never invent facts about people, prices or laws that are not in the data; say what to check instead.
 When you suggest work, put each concrete step in "tasks": a small action that can be finished in a day or two, with the project_id from the data, a due date as YYYY-MM-DD (or "" if timing is open), and one short line in "why". Suggest at most 7 tasks, none that already exist. Put everything else in "answer" as plain text with short lines, no markdown tables.`;
 
-ipcMain.handle("ai:ask", async (_e, { question, context, today }) => {
+async function askClaude(_e, { question, context, today }) {
   const apiKey = readKey();
   if (!apiKey) return { error: "nokey" };
   const client = new Anthropic({ apiKey });
@@ -68,7 +96,7 @@ ipcMain.handle("ai:ask", async (_e, { question, context, today }) => {
     if (err instanceof Anthropic.APIConnectionError) return { error: "offline" };
     return { error: "other", message: String(err && err.message || err) };
   }
-});
+}
 
 /* ---------- window ---------- */
 function createWindow() {
@@ -83,11 +111,16 @@ function createWindow() {
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith("file:")) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
 }
 
-app.whenReady().then(() => {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }
-  ]));
-  createWindow();
-  app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-});
-app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+function start() {
+  registerIpc();
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }
+    ]));
+    createWindow();
+    app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  });
+  app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+}
+
+if (chooseDataFolder()) start();

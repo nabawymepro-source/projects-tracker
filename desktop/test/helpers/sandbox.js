@@ -35,8 +35,10 @@ function isInside(child, parent) {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+function ensureRoot() { if (!fs.existsSync(ROOT)) fs.mkdirSync(ROOT, { recursive: true }); }
+
 function assertIsolated(p) {
-  fs.mkdirSync(ROOT, { recursive: true });
+  ensureRoot();
   const root = fs.realpathSync(ROOT);
   const real = fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p);
   assert.ok(isInside(real, root), `test path ${real} is outside ${root}`);
@@ -48,7 +50,7 @@ function assertIsolated(p) {
 // Creates a fresh folder for one test, proves it is isolated, reports it in
 // the test output, and removes it when the test ends.
 function makeSandbox(t, name = "t") {
-  fs.mkdirSync(ROOT, { recursive: true });
+  ensureRoot();
   const dir = assertIsolated(fs.mkdtempSync(path.join(ROOT, name.replace(/[^a-z0-9-]/gi, "-") + "-")));
   if (t && typeof t.diagnostic === "function") t.diagnostic(`data directory: ${dir}`);
   if (t && typeof t.after === "function") t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

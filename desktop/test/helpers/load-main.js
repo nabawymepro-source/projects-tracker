@@ -20,12 +20,14 @@ function freshRequire(file) {
 
 // Options:
 //   userData    sandbox folder used as the default userData path (required)
+//   writeRoot   folder all writes are confined to (default: userData)
 //   env         extra environment variables visible while main.js loads
 //   encryption  whether safeStorage reports encryption as available
 //   lock        what app.requestSingleInstanceLock() returns
 //   ready       resolve app.whenReady() so the window is created
-function loadMain(t, { userData, env = {}, encryption = true, lock = true, ready = false } = {}) {
+function loadMain(t, { userData, writeRoot = userData, env = {}, encryption = true, lock = true, ready = false } = {}) {
   assertIsolated(userData);
+  assertIsolated(writeRoot);
   const calls = [];
   const state = {
     calls, handlers: {}, listeners: {}, appEvents: {}, windows: [], opened: [], revealed: [],
@@ -84,7 +86,7 @@ function loadMain(t, { userData, env = {}, encryption = true, lock = true, ready
   FakeAnthropic.RateLimitError = class extends Error {};
   FakeAnthropic.APIConnectionError = class extends Error {};
 
-  const restoreWrites = guardWrites(userData);
+  const restoreWrites = guardWrites(writeRoot);
   if (t && typeof t.after === "function") t.after(restoreWrites);
   const origLoad = Module._load;
   const savedEnv = {};

@@ -7,5 +7,6 @@ contextBridge.exposeInMainWorld("store", {
   hasKey: () => ipcRenderer.invoke("key:has"),
   setKey: (k) => ipcRenderer.invoke("key:set", k),
   ask: (payload) => ipcRenderer.invoke("ai:ask", payload),
+  info: () => ipcRenderer.invoke("app:info"),
   mac: process.platform === "darwin"
 });

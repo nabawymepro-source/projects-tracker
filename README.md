@@ -31,6 +31,14 @@ npm install
 npm start
 ```
 
+**`npm start` uses the same data folder as the installed app**, so on the Mac that holds your data it opens your real data. To try changes safely, point it at a test folder:
+
+```bash
+cd desktop && PROJECTS_TRACKER_TEST_DATA_DIR="$PWD/.test-environment/manual" npm start
+```
+
+The sidebar then reads **TEST DATA** in red, and the terminal prints the folder in use. The path must be absolute and inside a folder named `.test-environment`. It must not be inside your real data folder or contain it, including through symlinks. If any of that fails, the app does not start at all, rather than open your real data.
+
 ## Tests
 
 ```bash

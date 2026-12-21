@@ -812,7 +812,9 @@ addEventListener("keydown", e => {
   S = d && d.v === 3 ? d : migrate(d);
   fileOn = !!window.store;
   if (!d || d.v !== 3) save();
-  $("store").innerHTML = window.store ? "Projects Tracker<br>Saved on this Mac" : "Preview<br>Saved in this browser";
+  const info = window.store?.info ? await window.store.info().catch(() => null) : null;
+  if (info && info.testMode) { document.body.classList.add("testdata"); $("store").innerHTML = "TEST DATA<br>Not your real data"; }
+  else $("store").innerHTML = window.store ? "Projects Tracker<br>Saved on this Mac" : "Preview<br>Saved in this browser";
   render();
 })();
 }
