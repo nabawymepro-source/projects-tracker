@@ -1,7 +1,6 @@
 "use strict";
-// Loads desktop/main.js in plain Node with fake `electron` and
-// `@anthropic-ai/sdk` modules, so its IPC handlers and startup logic can be
-// tested without a window, the Keychain or the network.
+// Loads desktop/main.js in plain Node with a fake `electron` module, so its
+// IPC handlers and startup logic can be tested without a window.
 //
 // The fake app's userData is the sandbox folder, and every fs write is
 // confined to that folder for the whole test (see sandbox.guardWrites).
@@ -80,12 +79,6 @@ function loadMain(t, { userData, writeRoot = userData, env = {}, encryption = tr
       decryptString: b => { if (b.slice(0, 8).toString() !== "TESTENC:") throw new Error("Error while decrypting the ciphertext provided to safeStorage.decryptString."); return Buffer.from(b.slice(8).map(x => x ^ 0x5a)).toString(); }
     }
   };
-  class FakeAnthropic {
-    constructor() { throw new Error("network is disabled in tests"); }
-  }
-  FakeAnthropic.AuthenticationError = class extends Error {};
-  FakeAnthropic.RateLimitError = class extends Error {};
-  FakeAnthropic.APIConnectionError = class extends Error {};
 
   const restoreWrites = guardWrites(writeRoot);
   if (t && typeof t.after === "function") t.after(restoreWrites);
@@ -98,7 +91,6 @@ function loadMain(t, { userData, writeRoot = userData, env = {}, encryption = tr
   console.error = (...a) => state.log.push(["error", a.join(" ")]);
   Module._load = function (req, parent, isMain) {
     if (req === "electron") return electron;
-    if (req === "@anthropic-ai/sdk") return FakeAnthropic;
     return origLoad.apply(this, arguments);
   };
   try { freshRequire(MAIN); }

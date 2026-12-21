@@ -1,7 +1,7 @@
 "use strict";
-// Files in the app's data folder: data.json, the daily backups and the
-// encrypted API key. Every function takes the folder as its first argument,
-// so tests can point it at an isolated folder.
+// Files in the app's data folder: data.json and the daily backups. Every
+// function takes the folder as its first argument, so tests can point it at
+// an isolated folder.
 
 const fs = require("fs");
 const path = require("path");
@@ -12,7 +12,6 @@ const files = dir => ({
   dir,
   data: path.join(dir, "data.json"),
   prev: path.join(dir, "data.prev.json"),
-  key: path.join(dir, "key.bin"),
   backups: path.join(dir, "backups")
 });
 
@@ -148,19 +147,13 @@ function saveData(dir, json) {
   return true;
 }
 
-/* ---------- API key (encrypted with safeStorage, i.e. the macOS keychain) ---------- */
-function readKey(dir, safeStorage) {
-  try {
-    const buf = fs.readFileSync(files(dir).key);
-    return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(buf) : buf.toString("utf8");
-  } catch { return ""; }
+/* ---------- old API key ---------- */
+// Earlier versions kept an encrypted Anthropic API key in key.bin. The
+// assistant is gone, so the file (and any temp file of it) is deleted.
+function removeOldKey(dir) {
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return; }
+  for (const n of names) if (n === "key.bin" || /^key\.bin\..*\.tmp$|^key\.bin\.tmp$/.test(n)) { try { fs.rmSync(path.join(dir, n), { force: true }); } catch {} }
 }
 
-function writeKey(dir, safeStorage, key) {
-  key = String(key || "").trim();
-  if (!key) { try { fs.rmSync(files(dir).key); } catch {} return false; }
-  writeDurable(dir, files(dir).key, safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : Buffer.from(key));
-  return true;
-}
-
-module.exports = { files, writeDurable, loadForBoot, listBackups, preserveUnreadable, saveData, readKey, writeKey };
+module.exports = { files, writeDurable, loadForBoot, listBackups, preserveUnreadable, saveData, removeOldKey };

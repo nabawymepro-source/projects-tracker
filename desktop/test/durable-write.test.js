@@ -103,11 +103,10 @@ test("data.prev.json is listed first as a restore point when data.json is damage
   assert.deepEqual(r.backups.map(b => [b.path, b.valid]), [["data.prev.json", true], ["backups/data-2026-12-20.json", true]]);
 });
 
-test("data.json and key.bin are readable only by the user (0600)", async t => {
+test("data.json is readable only by the user (0600)", async t => {
   const dir = makeSandbox(t, "durable-mode");
   const m = loadMain(t, { userData: dir });
   await m.invoke("store:load");
   await m.invoke("store:save", doc("x"));
-  await m.invoke("key:set", "sk-test-SYNTHETIC");
-  for (const f of ["data.json", "key.bin"]) assert.equal(fs.statSync(path.join(dir, f)).mode & 0o777, 0o600, f);
+  assert.equal(fs.statSync(path.join(dir, "data.json")).mode & 0o777, 0o600);
 });

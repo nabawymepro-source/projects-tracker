@@ -10,7 +10,7 @@
 
 No private project, contact or financial data appears in this report. Every example uses synthetic data, with marker strings such as `CONTACT_NAME_MK`.
 
-> **Phase 2 update (2026-12-21):** the approved items R1.0, R1.1, R1.2, R1.3, R1.4, R2.1, R2.2 and R6.1 are implemented. F-01 and F-02 (both CRITICAL) are fixed, as are F-03, F-04, F-09 and F-10; F-08 is mitigated. See **§9** for the status of each finding, the tests and what still needs checking on the Mac. Sections 1–8 below are the original audit of `d29cff2` and are kept unchanged.
+> **Phase 2 update (2026-12-21):** the approved items R1.0, R1.1, R1.2, R1.3, R1.4, R2.1, R2.2 and R6.1 are implemented. F-01 and F-02 (both CRITICAL) are fixed, as are F-03, F-04, F-09 and F-10; F-08 is mitigated. At the owner's request the Assistant and its Anthropic API key were then removed entirely, which makes F-13, F-14, F-15 and F-28 no longer applicable (see §9.6). See **§9** for the status of each finding, the tests and what still needs checking on the Mac. Sections 1–8 below are the original audit of `d29cff2` and are kept unchanged.
 
 ---
 
@@ -811,4 +811,12 @@ Run each with `PROJECTS_TRACKER_TEST_DATA_DIR="$PWD/.test-environment/manual" np
 5. Mark a task done, log a fund month, press ⌘Z: nothing is reverted.
 
 Before the first launch of this version with your real data, quit the app and copy the whole `~/Library/Application Support/Projects Tracker/` folder somewhere safe.
+
+### 9.6 Assistant removed
+
+At the owner's request the Assistant was removed entirely: its screen and every "Ask Claude" button, the API key field in Settings, the `ai:ask`, `key:has` and `key:set` channels, the Anthropic request in `main.js`, and the `@anthropic-ai/sdk` dependency (with its eight transitive packages). The app no longer sends any data over the network. On start, a `key.bin` left by an earlier version is deleted; nothing else in the data folder is touched.
+
+- F-13 (data sent to Anthropic), F-14 (unvalidated AI suggestions), F-15 (API key storage) and F-28 (assistant response handling) no longer apply.
+- What stays outside the app: the API key itself is still valid at Anthropic until it is revoked in the Anthropic Console, and macOS may still hold an empty "Projects Tracker Safe Storage" entry in Keychain Access, which can be deleted by hand.
+- Existing task notes that start with "From Claude:" are user data and are left as they are.
 

@@ -89,9 +89,7 @@ test("with a valid test folder, userData is switched before anything is register
   assert.equal((await m.invoke("store:load")).status, "first-run");
   await m.invoke("store:save", sample);
   await m.invoke("store:save", sample);
-  await m.invoke("key:set", "sk-test-SYNTHETIC");
   assert.ok(fs.existsSync(path.join(testDir, "data.json")));
-  assert.ok(fs.existsSync(path.join(testDir, "key.bin")));
   assert.deepEqual(listAll(real), ["data.json"], "the real folder was not touched");
   assert.equal(fs.readFileSync(path.join(real, "data.json"), "utf8"), "REAL DATA - must not change");
   assert.deepEqual(await m.invoke("app:info"), { testMode: true });

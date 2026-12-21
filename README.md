@@ -11,9 +11,8 @@ A small Mac desktop app for managing personal projects step by step, from idea t
 - **Morning reminder:** a Mac notification at the time you choose lists today's steps, overdue work, trials to decide and follow-ups. The app can open at login.
 - **Contacts:** call status, follow-up dates and notes.
 - **Weekly review** project by project (what moved, the next step and its date, one line on where it stands), then three questions. A **fund** tracked against a goal.
-- **Assistant:** Claude (Opus 5.5) plans the week and suggests next steps, using your own Anthropic API key.
 
-Your data is stored in one JSON file on your Mac (`~/Library/Application Support/Projects Tracker/data.json`), with a daily backup next to it. The API key is stored encrypted with the macOS keychain. `desktop/app/seed.js` is only sample data for the first launch.
+Your data is stored in one JSON file on your Mac (`~/Library/Application Support/Projects Tracker/data.json`), with a daily backup next to it. Nothing is sent over the internet: the app has no online features. `desktop/app/seed.js` is only sample data for the first launch.
 
 ## If the app cannot open your data
 
@@ -60,7 +59,7 @@ The sidebar then reads **TEST DATA** in red, and the terminal prints the folder 
 cd desktop && npm test
 ```
 
-The tests use Node's built-in test runner (no extra packages) and synthetic data only. Each test gets its own folder under `desktop/.test-environment/`, prints it in the output (`# data directory: …`), and is refused if that folder resolves outside `.test-environment` or looks like the real data folder. While a test runs, any file-system write outside its folder throws instead of happening. Electron, the Keychain and the network are replaced by fakes.
+The tests use Node's built-in test runner (no extra packages) and synthetic data only. Each test gets its own folder under `desktop/.test-environment/`, prints it in the output (`# data directory: …`), and is refused if that folder resolves outside `.test-environment` or looks like the real data folder. While a test runs, any file-system write outside its folder throws instead of happening. Electron is replaced by a fake.
 
 ## Build the Mac app
 
@@ -74,8 +73,8 @@ The app is not signed with an Apple developer account, so the first time macOS a
 
 ## Layout
 
-- `desktop/main.js`: Electron main process (window, which data folder to use, single-instance lock, save gating, Claude call)
-- `desktop/storage.js`: the data folder's files: safe loading at startup, validated durable writes, backups, encrypted API key
+- `desktop/main.js`: Electron main process (window, which data folder to use, single-instance lock, save gating, morning reminder)
+- `desktop/storage.js`: the data folder's files: safe loading at startup, validated durable writes, backups
 - `desktop/paths.js`: rules for the test-only data folder
 - `desktop/preload.js`: safe bridge between the page and the main process
 - `desktop/app/index.html`, `styles.css`, `app.js`: the interface
@@ -84,6 +83,6 @@ The app is not signed with an Apple developer account, so the first time macOS a
 - `desktop/test/`: `npm test` (Node's built-in runner, isolated data folders)
 - `audit/`: the production-readiness review's harnesses and the end-to-end UI check (see `REVIEW.md`)
 
-Files the app may create in the data folder: `data.json`, `data.prev.json` (the version before the last save), `backups/data-YYYY-MM-DD.json` (one per day), `data.unreadable-<time>.json` (an exact copy of a file it could not open), and `key.bin`.
+Files the app may create in the data folder: `data.json`, `data.prev.json` (the version before the last save), `backups/data-YYYY-MM-DD.json` (one per day), `data.unreadable-<time>.json` (an exact copy of a file it could not open), and `reminder.json` (the day the last morning reminder was shown). A `key.bin` left by an earlier version with the assistant is deleted on start.
 
-Built with Electron, plain HTML/CSS/JavaScript, and the Anthropic SDK.
+Built with Electron and plain HTML/CSS/JavaScript, with no runtime dependencies.

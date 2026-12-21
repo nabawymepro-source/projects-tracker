@@ -7,9 +7,6 @@ contextBridge.exposeInMainWorld("store", {
   startFresh: () => ipcRenderer.invoke("store:start-fresh"),
   reveal: () => ipcRenderer.invoke("store:reveal"),
   open: (url) => ipcRenderer.invoke("open:url", url),
-  hasKey: () => ipcRenderer.invoke("key:has"),
-  setKey: (k) => ipcRenderer.invoke("key:set", k),
-  ask: (payload) => ipcRenderer.invoke("ai:ask", payload),
   info: () => ipcRenderer.invoke("app:info"),
   reminderTest: () => ipcRenderer.invoke("reminder:test"),
   // With true/false sets "open at login"; always returns the current setting.

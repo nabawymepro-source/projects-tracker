@@ -261,15 +261,15 @@ const scenarios = {
     await P.click('#nav button[data-v="review"]'); await wait(150);
     await P.fill("#rv-did", "Review draft"); await wait(400);
     await P.click('#nav button[data-v="fund"]'); await wait(150);
-    await P.click('#nav button[data-v="assistant"]'); await wait(300);
+    const noAssistant = (await P.locator('#nav button[data-v="assistant"]').count()) === 0; // removed with the API key
     await P.keyboard.press("Control+k"); await P.keyboard.type("edited"); await wait(400);
     const found = await P.textContent("#lp-body");
     const d = b.data();
     const t1 = d.tasks.find(t => t.id === "tA1"), t2 = d.tasks.find(t => t.id === "tA2"), pA = d.projects.find(p => p.id === "pA"), c1 = d.contacts[0];
     const ok = t1.title === "T title edited" && t1.notes === "T notes edited" && pA.name === "Alpha edited" && pA.summary === "Summary edited" &&
       t2.title === "D title edited" && t2.notes === "D notes edited" && c1.name === "Contact edited" && c1.notes === "C notes edited" &&
-      d.reviewDraft.did === "Review draft" && found.includes("Alpha edited") && b.errors.length === 0;
-    rec("U15", ok, "all six screens render; all 8 changed text fields save after their pause; search finds the edits; no page errors", { errors: b.errors });
+      d.reviewDraft.did === "Review draft" && found.includes("Alpha edited") && noAssistant && b.errors.length === 0;
+    rec("U15", ok, "every screen renders, the Assistant is gone; all 8 changed text fields save after their pause; search finds the edits; no page errors", { errors: b.errors });
     await b.ctx.close();
   }
 };

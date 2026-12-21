@@ -275,7 +275,7 @@ function render() {
   $("dock").hidden = true; $("dock").innerHTML = ""; $("bar").outerHTML = `<div class="bar" id="bar"></div>`;
   if (overviewOn()) rOverview();
   else if (lv) { rList(); rDetail(); }
-  else ({ week: rWeek, review: rReview, fund: rFund, assistant: rAssistant })[view]();
+  else ({ week: rWeek, review: rReview, fund: rFund })[view]();
   rSide();
   for (const el of document.querySelectorAll("textarea.eh")) autosize(el);
 }
@@ -361,7 +361,7 @@ function pStats(p) {
 function ovBar() {
   setBar(`<div class="tl"><div><h1>Projects</h1><p>${plural(S.projects.filter(p => !pGroup || grp(p) === pGroup).length, "project")} · from idea to execution</p></div></div>
     <span class="seg"><button data-a="pmode" data-m="board" aria-pressed="${pMode === "board"}">Board</button><button data-a="pmode" data-m="table" aria-pressed="${pMode === "table"}">Table</button><button data-a="pmode" data-m="list" aria-pressed="${pMode === "list"}">List</button></span>
-    <button class="b g" data-a="askPipe">${I("i-spark")}Review my pipeline</button><button class="pill" data-a="newProject" style="padding:7px 14px;font-size:14px">New project</button>`);
+    <button class="pill" data-a="newProject" style="padding:7px 14px;font-size:14px">New project</button>`);
 }
 function gFilter() {
   return `<div class="gfilter"><button data-a="setG" data-g="" aria-pressed="${!pGroup}">All groups</button>${(S.groups || []).map(g => `<button data-a="setG" data-g="${g.id}" aria-pressed="${pGroup === g.id}">${I(GICON[g.id] || "i-brief")}<bdi>${esc(g.name)}</bdi></button>`).join("")}</div>`;
@@ -449,7 +449,7 @@ const newTask = (pid, phase, title, due = "") => ({ id: uid(), pid, phase, title
 function dProject(p) {
   const ts = S.tasks.filter(t => t.pid === p.id), dn = ts.filter(t => t.status === "done").length;
   const cs = S.contacts.filter(c => c.pid === p.id), ns = nextStep(p), st = stg(p), nsT = ns || firstOpen(p);
-  navBar(`${view === "projects" ? `<button class="b g" data-a="backOv" style="margin-right:auto">${I("i-left")}All projects</button>` : ""}${STAGE_PLAN[p.stage] && !p.core ? `<button class="b g" data-a="stagePlan" data-pid="${p.id}">${I("i-plus")}Plan this stage</button>` : ""}<button class="b g" data-a="askProject" data-pid="${p.id}">${I("i-spark")}Ask Claude</button><button class="ib" data-a="pmenu" data-pid="${p.id}" title="More">${I("i-more")}</button>`);
+  navBar(`${view === "projects" ? `<button class="b g" data-a="backOv" style="margin-right:auto">${I("i-left")}All projects</button>` : ""}${STAGE_PLAN[p.stage] && !p.core ? `<button class="b g" data-a="stagePlan" data-pid="${p.id}">${I("i-plus")}Plan this stage</button>` : ""}<button class="ib" data-a="pmenu" data-pid="${p.id}" title="More">${I("i-more")}</button>`);
   const phases = p.phases.map(f => {
     const fts = ts.filter(t => t.phase === f.id), fdn = fts.filter(t => t.status === "done").length;
     return { f, fts, fdn, state: fts.length && fdn === fts.length ? "done" : (nsT && fts.some(t => t.id === nsT.id)) || (fts.length && fdn) ? "open" : "todo" };
@@ -560,7 +560,7 @@ function dOverview() {
         <div class="xt" dir="auto">${esc(stuck.title)}</div>${stuck.blockedBy ? `<div class="xw" dir="auto">${esc(stuck.blockedBy)}</div>` : ""}
         <div class="xa"><button class="pill sm" data-a="nextFor" data-pid="${esc(p.id)}">Plan a step to unblock it</button><button class="b sm" data-a="xUnstuck" data-id="${esc(stuck.id)}">It's moving again</button>${parkBtn(p)}</div></div>`;
     return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip late">No next step</span></div>${trialRow(p)}
-        <div class="xa"><button class="pill sm" data-a="nextFor" data-pid="${esc(p.id)}">Set the next step</button><button class="b sm g" data-a="askProject" data-pid="${esc(p.id)}">${I("i-spark")}Ask Claude</button>${parkBtn(p)}</div></div>`;
+        <div class="xa"><button class="pill sm" data-a="nextFor" data-pid="${esc(p.id)}">Set the next step</button>${parkBtn(p)}</div></div>`;
   };
   // Ideas and studies waiting for a decision: move forward or park.
   const att = needsDecision(), NEXT = { idea: "paper", paper: "trial" };
@@ -570,7 +570,7 @@ function dOverview() {
       <div class="xa"><button class="b sm" data-a="stagePlan" data-pid="${esc(p.id)}">Plan this stage</button><button class="b sm" data-a="xAdvance" data-pid="${esc(p.id)}">Move to ${SN[NEXT[p.stage]]}</button><button class="b sm g" data-a="xPark" data-pid="${esc(p.id)}">Park it</button></div></div>`;
   };
   const ended = S.projects.filter(p => p.stage === "trial" && trialStats(p)?.ended);
-  setBar(`<button class="b g" data-a="askWeek">${I("i-spark")}Plan my week with Claude</button>`);
+  setBar("");
   $("main").innerHTML = `<div class="doc-h"><h1>${esc(fdl(t))}</h1><p class="desc">${L.late.length ? `${plural(L.late.length, "task")} overdue. ` : ""}${L.now.length + L.week.length ? `${plural(L.now.length + L.week.length, "task")} due in the next 7 days.` : "Nothing due this week."}</p></div>
     ${ended.length ? `<section style="margin-top:18px"><h2>Trials that ended <span class="n">${num(ended.length)}</span></h2><div class="xlist">${ended.map(p => `<div class="xcard trend" dir="${rtl(p.name)}">${head(p)}<span class="chip late">Decision needed</span></div>
       <div class="xtr" dir="ltr"><b>Trial:</b> ${trialLine(p)}</div><div class="xt" dir="auto">${esc(p.trial.goal)}</div>
@@ -962,7 +962,7 @@ function stagePlanDlg(p, st = p.stage) {
     <div class="fields" style="grid-template-columns:1fr 1fr"><div><label for="pl-ph">Add to step</label><select id="pl-ph">${p.phases.map(f => `<option value="${esc(f.id)}" ${f.id === target.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></div>
       <div><label for="pl-d">Date of the first step</label><input id="pl-d" type="date" value="${addDays(today(), 2)}"></div></div>
     <p class="small"><button class="lnk" data-a="planEdit" data-g="${esc(grp(p))}" data-st="${st}">Edit these suggestions</button></p>
-    <div class="row"><button class="pill" id="pl-ok">Add the steps</button><button class="b g" data-a="askProject" data-pid="${esc(p.id)}">${I("i-spark")}Ask Claude instead</button><button class="b g" id="pl-skip">Skip</button></div>`);
+    <div class="row"><button class="pill" id="pl-ok">Add the steps</button><button class="b g" id="pl-skip">Skip</button></div>`);
   const box = $("dlg");
   box.querySelector('[data-pt="x"]').oninput = e => { box.querySelector('[data-pi="x"]').checked = !!e.target.value.trim(); };
   $("pl-skip").onclick = () => { closeDlg(); if (inMotion(p) && !nextStep(p)) nextDlg(p); };
@@ -1031,10 +1031,7 @@ function menuDlg(title, items) {
 }
 function settingsDlg() {
   dlg(`<h3>Settings</h3>
-    <label for="k-v">Anthropic API key</label><input id="k-v" type="password" placeholder="sk-ant-…" autocomplete="off">
-    <p class="small muted">Used only by the Assistant. Stored encrypted in your Mac's keychain, never in the data file. Get a key at console.anthropic.com → API keys; usage is billed to that account.</p>
-    <div class="row"><button class="pill" id="k-ok">Save key</button><button class="b" data-a="console">Open console.anthropic.com</button><button class="b g" id="k-rm">Remove key</button></div>
-    <label style="margin-top:22px">Morning reminder</label>
+    <label>Morning reminder</label>
     <label class="pl"><input type="checkbox" id="r-on" ${(S.settings?.reminder?.on) ? "checked" : ""}>Remind me every morning at <input type="time" id="r-t" value="${esc(S.settings?.reminder?.time || "08:00")}" style="width:auto"></label>
     <label class="pl"><input type="checkbox" id="r-login">Open Projects Tracker when I log in to my Mac</label>
     <p class="small muted">A notification lists today's steps, overdue work, trials that ended and follow-ups; clicking it opens Today. The app has to be running: closing the window keeps it running, quitting with ⌘Q stops the reminder.</p>
@@ -1045,8 +1042,6 @@ function settingsDlg() {
     <label style="margin-top:22px">Your data</label>
     <p class="small muted">Saved in a file on this Mac, with a daily backup next to it. Starting data: ${esc(S.importedAt || "")}.</p>
     <div class="row"><button class="b" data-a="reveal">Show data file</button><button class="b g" data-a="closeDlg">Close</button></div>`);
-  $("k-ok").onclick = async () => { const v = $("k-v").value.trim(); if (!v) return; await window.store?.setKey(v); closeDlg(); toast("API key saved"); render(); };
-  $("k-rm").onclick = async () => { await window.store?.setKey(""); closeDlg(); toast("API key removed"); render(); };
   const setReminder = () => { S.settings = { ...(S.settings || {}), reminder: { on: $("r-on").checked, time: $("r-t").value || "08:00" } }; save(); };
   $("r-on").onchange = setReminder; $("r-t").onchange = setReminder;
   if (window.store?.loginItem) window.store.loginItem().then(on => { if ($("r-login")) $("r-login").checked = !!on; }).catch(() => {});
@@ -1065,7 +1060,7 @@ function settingsDlg() {
 // day (or use "Pick a day") to schedule it; drag it to the tray to unschedule.
 function rWeek() {
   const t = today(), daysAhead = [...Array(7)].map((_, i) => addDays(t, i));
-  fullBar("Week", `${fd(t)} – ${fd(daysAhead[6])}`, `<button class="b g" data-a="askWeek">${I("i-spark")}Plan my week with Claude</button>`);
+  fullBar("Week", `${fd(t)} – ${fd(daysAhead[6])}`);
   const open = openT().filter(x => notParked(x.pid));
   const late = open.filter(x => x.due && x.due < t).sort((a, b) => a.due.localeCompare(b.due));
   const onDay = d => open.filter(x => x.due === d).sort((a, b) => pr(a) - pr(b));
@@ -1125,7 +1120,7 @@ function wkPickDlg(x) {
 const fullBar = (title, sub, extra = "") => setBar(`<div class="tl"><div><h1>${title}</h1><p>${esc(sub)}</p></div></div>${extra}`);
 function rReview() {
   const t = today(), last = S.reviews[S.reviews.length - 1];
-  fullBar("Weekly review", fdl(t) + (last ? ` · last review ${plural(days(last.date, t), "day")} ago` : " · first review"), `<button class="b g" data-a="goWeek">${I("i-week")}Plan the week</button><button class="b g" data-a="askReview">${I("i-spark")}Ask Claude to review my week</button>`);
+  fullBar("Weekly review", fdl(t) + (last ? ` · last review ${plural(days(last.date, t), "day")} ago` : " · first review"), `<button class="b g" data-a="goWeek">${I("i-week")}Plan the week</button>`);
   const weekDone = x => x.status === "done" && x.doneAt && days(x.doneAt, t) <= 7;
   const done = S.tasks.filter(weekDone);
   const late = openT().filter(x => x.due && x.due < t && notParked(x.pid));
@@ -1206,73 +1201,6 @@ function rFund() {
   $("f-add").onclick = () => { const m = $("f-m").value, v = $("f-a").value, a = Number(v); if (!m || v === "" || !(a >= 0)) return; const i = S.fund.entries.findIndex(e => e.m === m); if (i >= 0) S.fund.entries[i].a = a; else S.fund.entries.push({ m, a }); save(); render(); };
 }
 
-/* ================= ASSISTANT ================= */
-let ai = { busy: false, res: null, q: "", pid: "", err: "" };
-function aiContext(pid) {
-  const proj = p => ({
-    id: p.id, name: p.name, group: G(grp(p))?.name, stage: p.core ? "core (always active)" : SN[p.stage], in_stage_since: p.stageAt || undefined, about: (p.summary || "").slice(0, 600),
-    phases: p.phases.map(f => ({ name: f.name, study_notes: (f.note || "").slice(0, pid ? 2000 : 300),
-      tasks: S.tasks.filter(t => t.pid === p.id && t.phase === f.id).map(t => ({ title: t.title, status: STN[t.status], due: t.due || undefined, priority: t.priority || undefined, gate: t.kind === "gate" || undefined, done_on: t.doneAt || undefined, stuck_because: t.status === "blocked" ? t.blockedBy || undefined : undefined, notes: pid && t.notes ? t.notes.slice(0, 400) : undefined })) })),
-    money: (m => m.est !== null || m.spent ? { estimated_cost_egp: m.est ?? undefined, spent_egp: m.spent, open_gates: openGates(p).length } : undefined)(projectMoney(p)),
-    trial: (x => x ? { testing: x.tr.goal, success_target: x.tr.target ?? undefined, unit: x.tr.unit || undefined, result_so_far: x.got, budget_egp: x.tr.budget ?? undefined, spent_egp: x.spent, ends: x.tr.end, days_left: x.left } : undefined)(trialStats(p)),
-    past_trials: (p.trialHistory || []).length ? p.trialHistory.map(h => ({ testing: h.goal, result: h.got, target: h.target ?? undefined, spent_egp: h.spent, decision: OUTCOME[h.outcome] || h.outcome, why: h.note || undefined })) : undefined,
-    contacts: Object.fromEntries(CST.map(([k, n]) => [n, S.contacts.filter(c => c.pid === p.id && c.status === k).length]).filter(x => x[1]))
-  });
-  return JSON.stringify({ projects: (pid ? [P(pid)] : S.projects).map(proj), fund: { goal_egp: S.fund.goal, saved_egp: S.fund.entries.reduce((s, e) => s + e.a, 0), months_logged: S.fund.entries.length }, last_reviews: S.reviews.slice(-2) });
-}
-const PRESETS = [
-  ["week", "Plan my week", "رتّب لي الأسبوع ده: إيه أهم 5 حاجات أعملها من مشاريعي الشغالة، بالترتيب ومع تاريخ لكل واحدة؟ ونبّهني لو فيه حاجة متأخرة أو بوابة لازم أقرر فيها."],
-  ["next", "Next steps for a project", "إيه الخطوات الجاية للمشروع ده عشان يتحرك من مرحلته الحالية للمرحلة اللي بعدها؟ اديني خطوات صغيرة بتواريخ."],
-  ["pipe", "Review my pipeline", "بص على كل مشاريعي ومراحلها. أنهي مشروع يستاهل يتشغل بعد كده، وأنهي أركنه أو أقفله؟ مع مراعاة حد المشروعين الشغالين والصندوق."],
-  ["gate", "Am I ready to spend money?", "للمشروع ده: البوابات وشروط الصرف اتحققت ولا لأ؟ إيه الناقص بالظبط قبل ما أصرف أول جنيه؟"],
-  ["review", "Review my week", "راجع أسبوعي: إيه اللي خلص، وإيه اللي متأخر، وفين بتزنق. اقترح الخطوة الجاية لكل مشروع شغال."]
-];
-function rAssistant() {
-  fullBar("Assistant", "Claude reads your projects and suggests steps you can add with one click");
-  $("main").innerHTML = `<div id="ai-key"></div>
-    <div class="presets">${PRESETS.map(([k, n]) => `<button class="b" data-a="preset" data-k="${k}">${n}</button>`).join("")}</div>
-    <section id="ai-out" style="margin-top:6px"></section>`;
-  const dk = $("dock"); dk.hidden = false;
-  dk.innerHTML = `<div class="dock-st c-active"><span class="dot"></span><select id="ai-p" aria-label="About"><option value="">All my projects</option>${S.projects.map(p => `<option value="${p.id}" ${ai.pid === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select><span class="info">Sends this data to Anthropic with your own API key</span>
-      <button class="pill" id="ai-go" ${ai.busy ? "disabled" : ""}>${ai.busy ? `<span class="spin"></span> Thinking…` : "Ask Claude"}</button></div>
-    <div class="reply"><span class="ib">${I("i-spark")}</span><input id="ai-q" dir="auto" placeholder="Ask anything about your projects, in Arabic or English" value="${esc(ai.q)}"><button class="ib send" id="ai-send" title="Ask">${I("i-up")}</button></div>`;
-  $("ai-p").onchange = e => { ai.pid = e.target.value; };
-  $("ai-q").oninput = e => { ai.q = e.target.value; };
-  $("ai-q").onkeydown = e => { if (e.key === "Enter") askAI(); };
-  $("ai-go").onclick = () => askAI(); $("ai-send").onclick = () => askAI();
-  window.store?.hasKey().then(has => { if (!has && $("ai-key")) $("ai-key").innerHTML = `<div class="warnbox" style="margin-bottom:14px">To use the assistant, add an Anthropic API key once. <button class="b sm" data-a="settings">Add key</button></div>`; });
-  rAiOut();
-}
-function rAiOut() {
-  const o = $("ai-out"); if (!o) return;
-  if (ai.err) { o.innerHTML = `<div class="warnbox">${esc(ai.err)}</div>`; return; }
-  if (!ai.res) { o.innerHTML = ai.busy ? `<div class="bubble muted">Reading your projects…</div>` : `<div class="empty">Pick a question above, or type your own below.</div>`; return; }
-  const r = ai.res; r.tasks = (r.tasks || []).filter(t => P(t.project_id));
-  o.innerHTML = `<div class="bubble"><div class="answer" dir="auto">${esc(r.answer)}</div></div>
-    ${r.tasks.length ? `<section><h2>Suggested tasks <span class="n">${num(r.tasks.length)}</span> <button class="b sm" data-a="addAllSug">Add all</button></h2><div class="list">${r.tasks.map((t, i) => {
-      const p = P(t.project_id);
-      return `<div class="sug"><span class="tt"><b dir="auto" style="display:block">${esc(t.title)}</b><div class="meta"><span class="chip">${N(p.name)}</span>${t.due ? `<span class="chip">${esc(fd(t.due))}</span>` : ""}<span dir="auto">${esc(t.why)}</span></div></span>${t.added ? `<span class="chip ok">Added</span>` : `<button class="b sm" data-a="addSug" data-i="${i}">Add</button>`}</div>`;
-    }).join("")}</div></section>` : ""}`;
-}
-function addSug(i) {
-  const t = ai.res.tasks[i], p = P(t.project_id); if (!p || t.added) return;
-  const f = (firstOpen(p) && firstOpen(p).phase) || p.phases[p.phases.length - 1].id;
-  const nt = newTask(p.id, f, t.title, /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : ""); nt.notes = t.why ? "From Claude: " + t.why : "";
-  S.tasks.push(nt); t.added = true; save(); rSide(); rAiOut();
-}
-async function askAI(preset) {
-  if (preset) ai.q = preset;
-  if (!window.store) { ai.err = "The assistant works in the desktop app."; if (view !== "assistant") go("assistant"); else rAiOut(); return; }
-  if (!ai.q.trim()) return;
-  if (!(await window.store.hasKey())) { if (view !== "assistant") go("assistant"); settingsDlg(); return; }
-  ai.busy = true; ai.err = ""; ai.res = null; view === "assistant" ? render() : go("assistant");
-  const r = await window.store.ask({ question: ai.q, context: aiContext(ai.pid), today: today() }).catch(e => ({ error: "other", message: e.message }));
-  ai.busy = false;
-  if (r.error) ai.err = ({ nokey: "Add your API key in Settings first.", badkey: "The API key was refused. Check it in Settings.", rate: "Too many requests right now. Try again in a minute.", offline: "Couldn't reach Anthropic. Check your internet connection.", refusal: "Claude declined this request. Try rewording it." })[r.error] || ("Something went wrong: " + (r.message || r.error));
-  else ai.res = r;
-  if (view === "assistant") render();
-}
-
 /* ================= actions ================= */
 const actions = {
   closeDlg, closeDrawer, settings: settingsDlg, undo,
@@ -1280,7 +1208,6 @@ const actions = {
   pmode: d => { pMode = d.m; if (d.m !== "list") lastOverview = d.m; render(); },
   backOv: () => { pMode = lastOverview; render(); },
   setG: d => { pGroup = d.g; render(); },
-  askPipe: () => { ai.pid = ""; askAI(PRESETS[2][2]); },
   ptab: d => { pTab = d.k; sel.projects = null; render(); }, ttab: d => { tTab = d.k; render(); }, ctab: d => { cTab = d.k; sel.contacts = null; render(); },
   clearG: () => { pGroup = ""; render(); }, filterG: d => { pGroup = d.g; pMode = lastOverview; go("projects"); },
   newTask: newTaskDlg, newProject: projectDlg,
@@ -1323,16 +1250,10 @@ const actions = {
   delMonth: d => { snap(); S.fund.entries = S.fund.entries.filter(x => x.m !== d.m); save(); render(); toast("Month removed", true); },
   copy: (d, el) => navigator.clipboard.writeText(d.v).then(() => { el.textContent = "Copied"; setTimeout(() => el.textContent = "Copy", 1200); }),
   map: d => window.store?.open(d.v),
-  console: () => window.store?.open("https://console.anthropic.com/settings/keys"),
   reveal: () => window.store?.reveal(),
-  preset: d => { const x = PRESETS.find(y => y[0] === d.k); ai.q = x[2]; if (["next", "gate"].includes(d.k) && !ai.pid) { const a = S.projects.find(p => p.stage === "active" && !p.core); if (a) ai.pid = a.id; } render(); $("ai-q")?.focus(); },
-  addSug: d => addSug(+d.i), addAllSug: () => ai.res.tasks.forEach((_, i) => addSug(i)),
-  askWeek: () => { ai.pid = ""; askAI(PRESETS[0][2]); },
   wkPick: d => { const x = T(d.id); if (x) wkPickDlg(x); },
   goWeek: () => go("week"),
   todayPlan: () => go("today", null),
-  askReview: () => { const d = S.reviewDraft || {}, pn = d.projects || {}; ai.pid = ""; askAI(PRESETS[4][2] + "\n\nمسودة مراجعتي:\n" + ["did", "stuck", "next"].map(k => d[k] || "").join("\n") + S.projects.filter(p => pn[p.id]).map(p => `\n${p.name}: ${pn[p.id]}`).join("")); },
-  askProject: d => { ai.pid = d.pid; ai.q = PRESETS[1][2]; ai.res = null; ai.err = ""; go("assistant"); }
 };
 $("reveal").onclick = () => window.store?.reveal();
 $("settings").onclick = settingsDlg;

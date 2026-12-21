@@ -1,7 +1,6 @@
-const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage, Notification } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, shell, Notification } = require("electron");
 const path = require("path");
 const fs = require("fs");
-const Anthropic = require("@anthropic-ai/sdk");
 const storage = require("./storage");
 const { TEST_DIR_ENV, resolveTestDataDir } = require("./paths");
 const { classifyData, morningSummary } = require("./app/core.js");
@@ -72,12 +71,6 @@ function registerIpc() {
   ipcMain.handle("open:url", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
   ipcMain.handle("app:info", () => ({ testMode }));
 
-  /* ---------- API key (encrypted with the macOS keychain) ---------- */
-  ipcMain.handle("key:has", () => !!readKey());
-  ipcMain.handle("key:set", (_e, key) => storage.writeKey(dir(), safeStorage, key));
-
-  ipcMain.handle("ai:ask", askClaude);
-
   /* ---------- morning reminder ---------- */
   ipcMain.handle("reminder:test", () => { const r = readReminderData(); if (!r) return { ok: false }; return { ok: showReminder(r.summary) }; });
   ipcMain.handle("app:login-item", (_e, on) => {
@@ -132,61 +125,6 @@ function reminderTick(now = new Date()) {
     showReminder(r.summary);
   } catch (err) { console.error("[Projects Tracker] reminder:", err.message); }
 }
-const readKey = () => storage.readKey(dir(), safeStorage);
-
-/* ---------- Claude ---------- */
-const SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["answer", "tasks"],
-  properties: {
-    answer: { type: "string" },
-    tasks: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["project_id", "title", "due", "why"],
-        properties: {
-          project_id: { type: "string" },
-          title: { type: "string" },
-          due: { type: "string" },
-          why: { type: "string" }
-        }
-      }
-    }
-  }
-};
-const SYSTEM = `You are the planning assistant inside a personal project manager used by one person in Egypt.
-They run several side projects at once next to their main job and savings plan, and move each project from idea, to study on paper, to a small trial, to active execution, or park it.
-House rules they chose: at most two active projects besides "work & savings"; every active project always has one dated next step; spend no money before a project's gate conditions are met; a weekly review asks what they did, where they got stuck, and the next step.
-Answer in Egyptian Arabic, plainly and briefly, like a practical friend who knows small business and farming in Egypt. Use the numbers and notes in the data; say when a number is an estimate. Never invent facts about people, prices or laws that are not in the data; say what to check instead.
-When you suggest work, put each concrete step in "tasks": a small action that can be finished in a day or two, with the project_id from the data, a due date as YYYY-MM-DD (or "" if timing is open), and one short line in "why". Suggest at most 7 tasks, none that already exist. Put everything else in "answer" as plain text with short lines, no markdown tables.`;
-
-async function askClaude(_e, { question, context, today }) {
-  const apiKey = readKey();
-  if (!apiKey) return { error: "nokey" };
-  const client = new Anthropic({ apiKey });
-  try {
-    const res = await client.beta.messages.create({
-      model: "claude-opus-5-5",
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
-      system: SYSTEM,
-      messages: [{ role: "user", content: `Today is ${today}.\n\nMy data (JSON):\n${context}\n\nMy request:\n${question}` }]
-    });
-    if (res.stop_reason === "refusal") return { error: "refusal" };
-    const text = res.content.filter(b => b.type === "text").map(b => b.text).join("");
-    try { return JSON.parse(text); } catch { return { answer: text, tasks: [] }; }
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) return { error: "badkey" };
-    if (err instanceof Anthropic.RateLimitError) return { error: "rate" };
-    if (err instanceof Anthropic.APIConnectionError) return { error: "offline" };
-    return { error: "other", message: String(err && err.message || err) };
-  }
-}
 
 /* ---------- window ---------- */
 function createWindow() {
@@ -202,6 +140,9 @@ function createWindow() {
 }
 
 function start() {
+  // The assistant and its Anthropic API key were removed; delete a key file
+  // left by an earlier version so no key stays on the Mac.
+  storage.removeOldKey(dir());
   registerIpc();
   app.whenReady().then(() => {
     Menu.setApplicationMenu(Menu.buildFromTemplate([

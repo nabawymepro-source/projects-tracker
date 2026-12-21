@@ -12,7 +12,8 @@ const sample = (marker) => JSON.stringify({ v: 3, projects: [], tasks: [], conta
 
 test("registers the IPC channels the preload uses", t => {
   const m = loadMain(t, { userData: makeSandbox(t, "channels") });
-  for (const ch of ["store:load", "store:save", "store:reveal", "open:url", "key:has", "key:set", "ai:ask"]) assert.equal(typeof m.handlers[ch], "function", ch);
+  for (const ch of ["store:load", "store:save", "store:reveal", "open:url"]) assert.equal(typeof m.handlers[ch], "function", ch);
+  for (const ch of ["key:has", "key:set", "ai:ask"]) assert.equal(m.handlers[ch], undefined, `${ch} was removed with the assistant`);
 });
 
 test("save writes data.json in the data folder and load returns its text", async t => {
@@ -57,21 +58,14 @@ test("only https links are handed to the operating system", async t => {
   assert.deepEqual(m.opened, ["https://example.test/ok"]);
 });
 
-test("the API key is stored encrypted, reported as present, and removed by an empty key", async t => {
-  const dir = makeSandbox(t, "key");
-  const m = loadMain(t, { userData: dir });
-  assert.equal(await m.invoke("key:has"), false);
-  await m.invoke("key:set", "  sk-test-SYNTHETIC-KEY  ");
-  assert.equal(await m.invoke("key:has"), true);
-  assert.ok(!fs.readFileSync(path.join(dir, "key.bin")).toString("latin1").includes("SYNTHETIC"));
-  await m.invoke("key:set", "");
-  assert.equal(await m.invoke("key:has"), false);
-  assert.ok(!fs.existsSync(path.join(dir, "key.bin")));
-});
-
-test("asking without a key returns nokey and makes no request", async t => {
-  const m = loadMain(t, { userData: makeSandbox(t, "nokey") });
-  assert.deepEqual(await m.invoke("ai:ask", { question: "q", context: "{}", today: "2026-01-01" }), { error: "nokey" });
+test("an API key file left by an earlier version is deleted at startup, and nothing else is", t => {
+  const dir = makeSandbox(t, "oldkey");
+  fs.writeFileSync(path.join(dir, "key.bin"), "ENCRYPTED KEY BYTES");
+  fs.writeFileSync(path.join(dir, "key.bin.tmp"), "x");
+  fs.writeFileSync(path.join(dir, "data.json"), sample("keep"));
+  loadMain(t, { userData: dir });
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["data.json"]);
+  assert.equal(fs.readFileSync(path.join(dir, "data.json"), "utf8"), sample("keep"));
 });
 
 test("the window keeps context isolation and the sandbox, and only https links leave the app", async t => {
