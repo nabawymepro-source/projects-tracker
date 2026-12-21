@@ -11,6 +11,16 @@ A small Mac desktop app for managing personal projects step by step, from idea t
 
 Your data is stored in one JSON file on your Mac (`~/Library/Application Support/Projects Tracker/data.json`), with a daily backup next to it. The API key is stored encrypted with the macOS keychain. `desktop/app/seed.js` is only sample data for the first launch.
 
+## Protect your data in Git
+
+This repository is public. After cloning, turn on the pre-commit guard once:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+It refuses commits that contain the app's data file, backups, `key.bin`, `.env` files, an Anthropic API key, or any change to `desktop/app/seed.js`. The committed seed must stay sample data; never regenerate it from your own data inside this repository. `.gitignore` covers the same files, but it cannot protect a file Git already tracks, such as `seed.js`.
+
 ## Run from source
 
 Requires [Node.js](https://nodejs.org) (LTS).
@@ -23,10 +33,11 @@ npm start
 
 ## Build the Mac app
 
+```bash
+cd desktop && npm run pack:mac
 ```
-cd desktop
-npx electron-packager . "Projects Tracker" --platform=darwin --arch=arm64 --icon=icon.icns --out=dist --overwrite
-```
+
+This builds arm64 and x64 apps into `desktop/dist/` and leaves out `build/`, `dist/`, the tests, test data and `seed.private.js`. Whatever `desktop/app/seed.js` holds is bundled into the app and readable by anyone who has a copy of it.
 
 The app is not signed with an Apple developer account, so the first time macOS asks you to allow it in System Settings → Privacy & Security → Open Anyway.
 

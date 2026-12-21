@@ -1,0 +1,44 @@
+#!/bin/sh
+# Projects Tracker pre-commit guard.
+# This repository is public. The guard refuses commits that could publish
+# personal data: the app's data file, backups, the encrypted key, a real seed,
+# or an Anthropic API key pasted into a file.
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+# Allow one intentional change to the SAMPLE seed:
+#   PT_ALLOW_SEED_COMMIT=1 git commit ...
+
+fail=0
+say() { printf '%s\n' "pre-commit: $*" >&2; }
+
+# Staged paths (added, copied, modified, renamed), one per line, NUL-safe enough for this repo.
+git diff --cached --name-only --diff-filter=ACMR > "${TMPDIR:-/tmp}/pt-staged.$$" || exit 1
+while IFS= read -r f; do
+  base=${f##*/}
+  case "$base" in
+    data.json|data.*.json|data-*.json|key.bin|seed.private.js|.env|.env.*|*.tmp)
+      say "refusing to commit '$f' (looks like personal data or a secret)."; fail=1 ;;
+  esac
+  case "/$f/" in
+    */backups/*|*/.test-environment/*)
+      say "refusing to commit '$f' (backups and test data stay out of Git)."; fail=1 ;;
+  esac
+  if [ "$f" = "desktop/app/seed.js" ] && [ "${PT_ALLOW_SEED_COMMIT:-}" != "1" ]; then
+    say "refusing to commit a change to desktop/app/seed.js."
+    say "  The committed seed must stay sample data. If this change is only sample data,"
+    say "  commit again with PT_ALLOW_SEED_COMMIT=1."
+    fail=1
+  fi
+done < "${TMPDIR:-/tmp}/pt-staged.$$"
+rm -f "${TMPDIR:-/tmp}/pt-staged.$$"
+
+# Anthropic API keys in added lines (the settings placeholder "sk-ant-…" is too short to match).
+if git diff --cached -U0 --no-color | grep -E '^\+' | grep -Eq 'sk-ant-[A-Za-z0-9_-]{20,}'; then
+  say "refusing to commit: an added line looks like an Anthropic API key."
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  say "commit blocked. Nothing was committed."
+fi
+exit "$fail"

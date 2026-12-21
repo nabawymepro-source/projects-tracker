@@ -5,3 +5,17 @@ __pycache__/
 .DS_Store
 build/
 seed.private.js
+
+# ---- Personal data must never be committed: this repository is public. ----
+# App data copied out of ~/Library/Application Support/Projects Tracker
+data.json
+data.*.json
+data-*.json
+backups/
+key.bin
+*.tmp
+# Secrets
+.env
+.env.*
+# Isolated test data (see desktop/test/helpers/sandbox.js)
+.test-environment/
