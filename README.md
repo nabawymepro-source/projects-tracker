@@ -1,1 +1,40 @@
-# projects-tracker
+# Projects Tracker
+
+A small Mac desktop app for managing personal projects step by step, from idea to execution. The layout follows the Claude desktop app: a sidebar, a list in the middle, and details on the right.
+
+- **Today:** overdue tasks, today, the next 7 days, and contacts to follow up.
+- **Projects:** Board, Table and List views. Each project moves through Idea → Study → Small trial → Active → Parked. Drag a card to change its stage. At most two projects can be active besides "work & savings".
+- **Steps and tasks** for each project, with study notes, due dates, priorities and decision gates. Marking a project's next step done asks for the one after it.
+- **Contacts:** call status, follow-up dates and notes.
+- **Weekly review** with three questions, and a **fund** tracked against a goal.
+- **Assistant:** Claude (Opus 5.5) plans the week and suggests next steps, using your own Anthropic API key.
+
+Your data is stored in one JSON file on your Mac (`~/Library/Application Support/Projects Tracker/data.json`), with a daily backup next to it. The API key is stored encrypted with the macOS keychain. `desktop/app/seed.js` is only sample data for the first launch.
+
+## Run from source
+
+Requires [Node.js](https://nodejs.org) (LTS).
+
+```
+cd desktop
+npm install
+npm start
+```
+
+## Build the Mac app
+
+```
+cd desktop
+npx electron-packager . "Projects Tracker" --platform=darwin --arch=arm64 --icon=icon.icns --out=dist --overwrite
+```
+
+The app is not signed with an Apple developer account, so the first time macOS asks you to allow it in System Settings → Privacy & Security → Open Anyway.
+
+## Layout
+
+- `desktop/main.js`: Electron main process (window, data file, encrypted API key, Claude call)
+- `desktop/preload.js`: safe bridge between the page and the main process
+- `desktop/app/index.html`, `styles.css`, `app.js`: the interface
+- `desktop/app/seed.js`: sample starting data
+
+Built with Electron, plain HTML/CSS/JavaScript, and the Anthropic SDK.

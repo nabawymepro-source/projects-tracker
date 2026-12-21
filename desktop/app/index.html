@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects Tracker</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-today" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6"/></symbol>
+ <symbol id="i-proj" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></symbol>
+ <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.8.3 5 2.6 5 5.8"/></symbol>
+ <symbol id="i-rev" viewBox="0 0 24 24"><path d="M4 6.5 5.5 8 8 5"/><path d="M11 6.5h9"/><circle cx="6" cy="16.5" r="2"/><path d="M11 16.5h9"/></symbol>
+ <symbol id="i-fund" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><path d="M16 14.5h2"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></symbol>
+ <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z"/><path d="M5 19 13 11"/></symbol>
+ <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></symbol>
+ <symbol id="i-brief" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5h6v2"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+ <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+ <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+ <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+ <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="m7 12.5 3.2 3.2L17 9"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <aside id="side">
+    <nav class="nav" id="nav">
+      <button data-v="today"><svg><use href="#i-today"/></svg>Today<span class="cnt" id="c-today"></span></button>
+      <button data-v="projects"><svg><use href="#i-proj"/></svg>Projects</button>
+      <button data-v="contacts"><svg><use href="#i-people"/></svg>Contacts<span class="cnt" id="c-contacts"></span></button>
+      <button data-v="review"><svg><use href="#i-rev"/></svg>Weekly review</button>
+      <button data-v="fund"><svg><use href="#i-fund"/></svg>Fund</button>
+      <button data-v="assistant"><svg><use href="#i-spark"/></svg>Assistant</button>
+    </nav>
+    <div class="grp">Groups</div>
+    <div id="side-groups"></div>
+    <div class="grp">Active</div>
+    <div id="side-active"></div>
+    <div class="foot">
+      <span class="av">PT</span><span class="who" id="store">Loading…</span>
+      <button class="ib" id="reveal" title="Show data file"><svg><use href="#i-brief"/></svg></button>
+      <button class="ib" id="settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
+    </div>
+  </aside>
+
+  <section class="lp" id="lp">
+    <div class="lp-h"><svg class="ic"><use id="lp-ic" href="#i-proj"/></svg><h1 id="lp-t"></h1><span class="sp"></span><button class="ib" id="lp-search" title="Search ⌘K"><svg><use href="#i-search"/></svg></button></div>
+    <div class="lp-q" id="lp-q" hidden><input id="q" type="search" dir="auto" placeholder="Search tasks, projects, contacts" autocomplete="off"></div>
+    <div id="lp-body" class="lp-body"></div>
+  </section>
+
+  <div class="pane">
+    <div class="bar" id="bar"></div>
+    <main id="main"></main>
+    <div class="dock" id="dock" hidden></div>
+  </div>
+</div>
+
+<div class="drawer" id="drawer" hidden></div>
+<div class="ov" id="ov" hidden><div class="dlg" role="dialog" aria-modal="true" id="dlg"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="seed.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

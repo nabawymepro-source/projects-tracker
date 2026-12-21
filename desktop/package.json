@@ -1,0 +1,19 @@
+{
+  "name": "projects-tracker",
+  "productName": "Projects Tracker",
+  "version": "3.1.0",
+  "description": "Projects, step by step",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack:mac": "electron-packager . \"Projects Tracker\" --platform=darwin --arch=arm64,x64 --icon=icon.icns --out=dist --overwrite --app-bundle-id=local.projects-tracker --ignore=^/dist --ignore=^/build"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
+  }
+}
