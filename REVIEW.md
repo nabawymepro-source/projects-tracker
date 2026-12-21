@@ -10,6 +10,8 @@
 
 No private project, contact or financial data appears in this report. Every example uses synthetic data, with marker strings such as `CONTACT_NAME_MK`.
 
+> **Phase 2 update (2026-12-21):** the approved items R1.0, R1.1, R1.2, R1.3, R1.4, R2.1, R2.2 and R6.1 are implemented. F-01 and F-02 (both CRITICAL) are fixed, as are F-03, F-04, F-09 and F-10; F-08 is mitigated. See **§9** for the status of each finding, the tests and what still needs checking on the Mac. Sections 1–8 below are the original audit of `d29cff2` and are kept unchanged.
+
 ---
 
 ## 0. How to read this report
@@ -744,3 +746,69 @@ R8.1 confirmations (F-05, F-06) · R8.2 Arabic-normalized search and true result
 - Acceptance: `codesign --verify --deep --strict` and `spctl --assess` pass; the packaged app reports the documented `userData` path.
 
 **Suggested order:** R1.0 → R1.1 → R6.1 (scaffold) → R1.2 → R1.3 → R2.1 → R2.2 → R1.4 → R2.3 → R2.4 → R2.5 → R3.1 → R3.2 → R4.1 → R4.4 → the rest, as you decide.
+
+---
+
+## 9. Phase 2 progress
+
+Approved scope: R1.0, R1.1, R1.2, R1.3, R2.1, R2.2, R1.4, with R6.1 done first so every change landed with tests. Each item is its own commit on `claude/modest-darwin-1hub4b`. **No real user data was read or changed. The real Electron app was still not run.**
+
+### 9.1 Commits
+
+| Commit | Item | Summary |
+|---|---|---|
+| `e95c3fe` | R1.0 | `.gitignore` for data, backups, keys and test folders; `.githooks/pre-commit` blocks committing them, any change to `seed.js` and API keys; packaging excludes tests and the private seed |
+| `3faa082` | R6.1 | `npm test` with Node's built-in runner; per-test folders under `desktop/.test-environment/` with path proof; writes outside the folder throw; baseline tests |
+| `ac5e04e` | — | File I/O moved from `main.js` to `storage.js`, no behaviour change (baseline tests and the Phase 1 harness gave identical results) |
+| `ffec7df` | R1.1 | `PROJECTS_TRACKER_TEST_DATA_DIR`: test-only data folder, checked for marker, containment, symlinks and letter case; the app refuses to start if unsafe; TEST DATA label |
+| `344cb1a` | R1.2 | Safe boot: damaged, unreadable or unexpected `data.json` is never replaced; exact copy kept; saving off; recovery screen; `migrate()` removed |
+| `e607936` | R1.3 | Undo reverts only the most recent modification; new project saved before activation |
+| `92dfa85` | R2.1 | Waiting edits applied and written synchronously on close; written at once on blur; flushed before undo snapshots and undo |
+| `3bd934d` | R2.2 | Every save validated; durable write (unique temp, fsync, rename, folder fsync); `data.prev.json`; files mode 0600 |
+| `fb3ff1c` | R1.4 | Single-instance lock per data folder |
+
+### 9.2 Status of each finding
+
+| Finding | Status | Evidence |
+|---|---|---|
+| F-01 seed overwrite | **Fixed** | `safe-boot.test.js`, `core.test.js`; UI U1–U5 |
+| F-02 undo reverts unrelated work | **Fixed** | `core.test.js`; UI U7 (the audit's S6 scenario), U8, U9 |
+| F-03 shared folder, two copies | **Fixed** (test folder + lock); lock across dev binary and packaged app needs a check on the Mac | `test-data-dir.test.js`, `single-instance.test.js`; UI U6 |
+| F-04 last keystrokes lost on close | **Fixed**; real window close in Electron needs a check on the Mac | `save-on-close.test.js`, `core.test.js`; UI U11–U14 |
+| F-05 step delete removes study notes | Open (R8.1, not approved) | |
+| F-06 destructive actions without confirmation | Open (R8.1). Undo of a delete is now reliable right after it (U9) | |
+| F-07 backups | Partly: `data.prev.json` keeps the version before each save; the recovery screen lists all copies with validity. Daily backup rules unchanged (R2.3) | `durable-write.test.js` |
+| F-08 public repo / tracked seed | **Mitigated**: hook and `.gitignore`. The hook must be enabled once per clone; making the repo private is still your decision | hook tested in a scratch clone |
+| F-09 no validation on save/load | **Fixed for saves**; at load only the top-level structure is checked (deep validator R2.4 open) | `durable-write.test.js`, `core.test.js` |
+| F-10 not durable on power loss | **Fixed**; syscall order and every failure point tested, a real power cut cannot be tested here | `durable-write.test.js` |
+| F-11 save failures nearly invisible | Open (R2.5). A refused save at startup now shows the recovery screen | |
+| F-12 lossy legacy migration | **Removed**. A v2 file now shows the recovery screen; no automatic conversion exists (R2.6) | `core.test.js`, UI U2 |
+| F-15 API key | Partly: `key.bin` is now 0600. Plaintext fallback still exists (R3.2) | `durable-write.test.js` |
+| F-17 rules only in UI | Partly: the unsaved new project (S17) is fixed; data-level rule (R4.1) open | UI U10 |
+| F-30 stale timers after undo | **Fixed** (edits flushed before undo); `uid()` unchanged | `core.test.js` |
+| All others | Unchanged, as in §4 | |
+
+### 9.3 Behaviour changes to know about
+
+- **A `data.json` that cannot be opened safely now stops the app on a recovery screen.** That covers empty, damaged, unreadable, an older or newer format, or missing while backups exist. Before, the app replaced it with sample data. Your current file is format v3 and loads unchanged; nothing is migrated.
+- New files can appear in the data folder: `data.prev.json` after the first save, and `data.unreadable-<time>.json` only if a file could not be opened. Nothing in `backups/` is ever modified or deleted.
+- `data.json` and `key.bin` become readable only by your user account (mode 0600) the next time they are written.
+- Opening the app a second time focuses the running copy instead of starting another.
+- `npm start` still uses your real data unless `PROJECTS_TRACKER_TEST_DATA_DIR` is set (README).
+
+### 9.4 Tests run
+
+- `cd desktop && npm test`: **67 tests, 67 pass**. Every test prints its data folder and runs with writes outside it blocked.
+- `node audit/ui-check.js`: **16/16 pass**. It runs the real page, preload, `main.js` and `storage.js` on isolated folders, with 0 network requests. U15 is a whole-app regression: all six screens, all eight text fields whose saving changed, search, and no page errors.
+
+### 9.5 Still to verify on the Mac (with a test folder only)
+
+Run each with `PROJECTS_TRACKER_TEST_DATA_DIR="$PWD/.test-environment/manual" npm start` from `desktop/`. Never run these with the real folder.
+1. The sidebar shows **TEST DATA**, the terminal prints the test folder, and the modification time of `~/Library/Application Support/Projects Tracker/` does not change.
+2. Put `{broken` in the test folder's `data.json` and relaunch: the recovery screen appears and the file is unchanged.
+3. Type in a task note and close the window immediately, then reopen: the text is there.
+4. Start a second copy with the same test folder: it quits and the first window comes forward.
+5. Mark a task done, log a fund month, press ⌘Z: nothing is reverted.
+
+Before the first launch of this version with your real data, quit the app and copy the whole `~/Library/Application Support/Projects Tracker/` folder somewhere safe.
+

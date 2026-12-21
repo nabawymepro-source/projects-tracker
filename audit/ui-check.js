@@ -235,6 +235,41 @@ const scenarios = {
     await b.page.waitForTimeout(200);
     rec("U14", sent === 0 && b.file("data.json") === text, "no pending change: no write, file byte-identical");
     await b.ctx.close();
+  },
+  async "U15 every screen works and every changed field still saves"() {
+    const b = await boot("U15", { "data.json": JSON.stringify(good()) });
+    const P = b.page, wait = ms => P.waitForTimeout(ms);
+    // Today -> task details
+    await P.click('.it[data-sel="tA1"]'); await wait(200);
+    await P.fill("#t-title", "T title edited"); await P.fill("#t-notes", "T notes edited"); await wait(700);
+    // Projects: board, table, list, project page
+    await P.click('#nav button[data-v="projects"]'); await wait(200);
+    await P.click('[data-a="pmode"][data-m="table"]'); await wait(150);
+    await P.click('[data-a="pmode"][data-m="board"]'); await wait(150);
+    await P.click('[data-open="pA"]'); await wait(200);
+    await P.fill("#p-name", "Alpha edited"); await P.fill("#p-sum", "Summary edited"); await wait(700);
+    // Drawer from the project page
+    await P.click('.tr[data-t="tA2"] .ti'); await wait(200);
+    await P.fill("#d-title", "D title edited"); await P.fill("#d-notes", "D notes edited"); await wait(900);
+    await P.click('[data-a="closeDrawer"]');
+    // Contacts
+    await P.click('#nav button[data-v="contacts"]'); await wait(200);
+    await P.click('.it[data-sel="c1"]'); await wait(200);
+    await P.fill("#c-name", "Contact edited"); await P.fill("#c-notes", "C notes edited"); await wait(700);
+    // Review, fund, assistant, search
+    await P.click('#nav button[data-v="review"]'); await wait(150);
+    await P.fill("#rv-did", "Review draft"); await wait(400);
+    await P.click('#nav button[data-v="fund"]'); await wait(150);
+    await P.click('#nav button[data-v="assistant"]'); await wait(300);
+    await P.keyboard.press("Control+k"); await P.keyboard.type("edited"); await wait(400);
+    const found = await P.textContent("#lp-body");
+    const d = b.data();
+    const t1 = d.tasks.find(t => t.id === "tA1"), t2 = d.tasks.find(t => t.id === "tA2"), pA = d.projects.find(p => p.id === "pA"), c1 = d.contacts[0];
+    const ok = t1.title === "T title edited" && t1.notes === "T notes edited" && pA.name === "Alpha edited" && pA.summary === "Summary edited" &&
+      t2.title === "D title edited" && t2.notes === "D notes edited" && c1.name === "Contact edited" && c1.notes === "C notes edited" &&
+      d.reviewDraft.did === "Review draft" && found.includes("Alpha edited") && b.errors.length === 0;
+    rec("U15", ok, "all six screens render; all 8 changed text fields save after their pause; search finds the edits; no page errors", { errors: b.errors });
+    await b.ctx.close();
   }
 };
 

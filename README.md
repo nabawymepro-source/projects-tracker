@@ -70,9 +70,16 @@ The app is not signed with an Apple developer account, so the first time macOS a
 
 ## Layout
 
-- `desktop/main.js`: Electron main process (window, data file, encrypted API key, Claude call)
+- `desktop/main.js`: Electron main process (window, which data folder to use, single-instance lock, save gating, Claude call)
+- `desktop/storage.js`: the data folder's files: safe loading at startup, validated durable writes, backups, encrypted API key
+- `desktop/paths.js`: rules for the test-only data folder
 - `desktop/preload.js`: safe bridge between the page and the main process
 - `desktop/app/index.html`, `styles.css`, `app.js`: the interface
+- `desktop/app/core.js`: logic shared by the page and the main process (data file checks, undo, waiting edits)
 - `desktop/app/seed.js`: sample starting data
+- `desktop/test/`: `npm test` (Node's built-in runner, isolated data folders)
+- `audit/`: the production-readiness review's harnesses and the end-to-end UI check (see `REVIEW.md`)
+
+Files the app may create in the data folder: `data.json`, `data.prev.json` (the version before the last save), `backups/data-YYYY-MM-DD.json` (one per day), `data.unreadable-<time>.json` (an exact copy of a file it could not open), and `key.bin`.
 
 Built with Electron, plain HTML/CSS/JavaScript, and the Anthropic SDK.
