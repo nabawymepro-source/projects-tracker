@@ -87,8 +87,30 @@ const isLive = p => !!p && (p.core || p.stage === "active");
 const actives = () => S.projects.filter(p => p.stage === "active" && !p.core);
 const notParked = id => P(id)?.stage !== "parked";
 const pr = t => ({ urgent: 0, high: 1, normal: 2, low: 3 }[t.priority] ?? 4);
+// The step that moves a project forward: its earliest dated open task that is
+// not blocked or on hold.
 function nextStep(p) {
-  return S.tasks.filter(t => t.pid === p.id && t.status !== "done" && t.due).sort((a, b) => a.due.localeCompare(b.due))[0] || null;
+  return S.tasks.filter(t => t.pid === p.id && t.due && !["done", "blocked", "onhold"].includes(t.status)).sort((a, b) => a.due.localeCompare(b.due))[0] || null;
+}
+// Projects being executed: active ones (including work & savings) and small trials.
+const inMotion = p => isLive(p) || p?.stage === "trial";
+// Latest sign of progress: a task done, or the project changing stage.
+function lastProgress(p) {
+  let last = p.stageAt || "";
+  for (const t of S.tasks) if (t.pid === p.id && t.doneAt && t.doneAt > last) last = t.doneAt;
+  return last || null;
+}
+// Days since the last sign of progress, or null if none is recorded.
+function idleDays(p) { const last = lastProgress(p); return last ? days(last, today()) : null; }
+// Ideas and studies waiting for a decision: nothing planned, or untouched for 30+ days.
+function needsDecision() {
+  const out = [];
+  for (const p of S.projects) {
+    if (p.core || p.stage === "parked" || inMotion(p)) continue;
+    const idle = idleDays(p), open = S.tasks.some(x => x.pid === p.id && x.status !== "done");
+    if (!open || (idle !== null && idle >= 30)) out.push({ p, idle, open });
+  }
+  return out.sort((a, b) => (b.idle ?? 1e6) - (a.idle ?? 1e6));
 }
 function firstOpen(p) {
   for (const f of p.phases) { const t = S.tasks.find(t => t.pid === p.id && t.phase === f.id && t.status !== "done"); if (t) return t; }
@@ -339,6 +361,7 @@ function taskRow(t) {
   if (d && t.status !== "done") chips.push(`<span class="chip ${d.c}">${esc(d.t)}</span>`);
   if (t.kind === "gate") chips.push(`<span class="chip gate">Gate</span>`);
   if (["doing", "blocked", "onhold"].includes(t.status)) chips.push(`<span class="chip ${t.status}">${STN[t.status]}</span>`);
+  if (t.status === "blocked" && t.blockedBy) chips.push(`<span dir="auto">${esc(t.blockedBy)}</span>`);
   if (t.priority === "urgent" || t.priority === "high") chips.push(`<span class="chip ${t.priority === "urgent" ? "late" : ""}">${t.priority === "urgent" ? "Urgent" : "High"}</span>`);
   if (t.notes) chips.push(`<span>Notes</span>`);
   return `<div class="tr${t.status === "done" ? " done" : ""}" data-t="${esc(t.id)}"><input type="checkbox" class="ck" data-ck="${esc(t.id)}" ${t.status === "done" ? "checked" : ""} aria-label="Done">
@@ -375,17 +398,70 @@ function lToday() {
   $("lp-body").innerHTML = h;
 }
 function dOverview() {
-  const L = todayLists(), t = today(), noNext = S.projects.filter(p => isLive(p) && !nextStep(p));
+  const L = todayLists(), t = today();
   const doneWk = S.tasks.filter(x => x.status === "done" && x.doneAt && days(x.doneAt, t) <= 7).length, tot = S.fund.entries.reduce((s, e) => s + e.a, 0);
+  const rtl = s => /[\u0600-\u06FF]/.test(s) ? "rtl" : "ltr";
+  // One card per project being executed: its next step, with one-click actions.
+  const moving = S.projects.filter(inMotion).map(p => {
+    const ns = nextStep(p), stuck = S.tasks.find(x => x.pid === p.id && x.status === "blocked");
+    return { p, ns, stuck, key: ns ? ns.due : stuck ? "8" : "9" };
+  }).sort((a, b) => a.key.localeCompare(b.key) || (b.p.core - a.p.core));
+  const head = p => { const st = stg(p); return `<div class="xh"><span class="ring c-${st} ${isLive(p) ? "dot" : ""}"></span><button class="xn" data-a="openP" data-pid="${esc(p.id)}" dir="auto">${esc(p.name)}</button><span class="stg s-${st}">${p.core ? "Core" : SN[st]}</span>`; };
+  // Work in progress with nothing done for a week gets a note and a way to park it.
+  const stall = p => { const n = p.core ? null : idleDays(p); return n !== null && n >= 7 ? n : null; };
+  const stallNote = p => stall(p) !== null ? `<span class="xs">No progress for ${plural(stall(p), "day")}</span>` : "";
+  const parkBtn = p => stall(p) !== null ? `<button class="b sm g" data-a="xPark" data-pid="${esc(p.id)}">Park it</button>` : "";
+  const card = ({ p, ns, stuck }) => {
+    if (ns) {
+      const d = dueInfo(ns.due);
+      return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip ${d.c}">${esc(d.t)}</span></div>
+        <div class="xt" dir="auto">${esc(ns.title)}</div>
+        <div class="xa"><button class="pill sm" data-a="xDone" data-id="${esc(ns.id)}">${I("i-check")}Done</button>
+          <button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="1">Tomorrow</button><button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="3">In 3 days</button><button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="7">Next week</button>
+          <button class="b sm g" data-a="xStuck" data-id="${esc(ns.id)}"><bdi dir="ltr">I'm stuck…</bdi></button>${parkBtn(p)}</div></div>`;
+    }
+    if (stuck) return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip late">Stuck</span></div>
+        <div class="xt" dir="auto">${esc(stuck.title)}</div>${stuck.blockedBy ? `<div class="xw" dir="auto">${esc(stuck.blockedBy)}</div>` : ""}
+        <div class="xa"><button class="pill sm" data-a="nextFor" data-pid="${esc(p.id)}">Plan a step to unblock it</button><button class="b sm" data-a="xUnstuck" data-id="${esc(stuck.id)}">It's moving again</button>${parkBtn(p)}</div></div>`;
+    return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip late">No next step</span></div>
+        <div class="xa"><button class="pill sm" data-a="nextFor" data-pid="${esc(p.id)}">Set the next step</button><button class="b sm g" data-a="askProject" data-pid="${esc(p.id)}">${I("i-spark")}Ask Claude</button>${parkBtn(p)}</div></div>`;
+  };
+  // Ideas and studies waiting for a decision: move forward or park.
+  const att = needsDecision(), NEXT = { idea: "paper", paper: "trial" };
+  const attCard = ({ p, idle, open }) => {
+    const why = !open ? "Nothing planned" : `${SN[p.stage]} for ${plural(idle, "day")}`;
+    return `<div class="xcard att" dir="${rtl(p.name)}">${head(p)}<span class="chip gate">${esc(why)}</span></div>
+      <div class="xa"><button class="b sm" data-a="nextFor" data-pid="${esc(p.id)}">Plan a step</button><button class="b sm" data-a="xAdvance" data-pid="${esc(p.id)}">Move to ${SN[NEXT[p.stage]]}</button><button class="b sm g" data-a="xPark" data-pid="${esc(p.id)}">Park it</button></div></div>`;
+  };
   setBar(`<button class="b g" data-a="askWeek">${I("i-spark")}Plan my week with Claude</button>`);
-  $("main").innerHTML = `<div class="doc-h"><h1>${esc(fdl(t))}</h1><p class="desc">${L.late.length ? `${plural(L.late.length, "task")} overdue. ` : ""}${L.now.length + L.week.length ? `${plural(L.now.length + L.week.length, "task")} due in the next 7 days.` : "Nothing due this week."} Pick a task on the left to open it.</p></div>
-    <div class="overview">
+  $("main").innerHTML = `<div class="doc-h"><h1>${esc(fdl(t))}</h1><p class="desc">${L.late.length ? `${plural(L.late.length, "task")} overdue. ` : ""}${L.now.length + L.week.length ? `${plural(L.now.length + L.week.length, "task")} due in the next 7 days.` : "Nothing due this week."}</p></div>
+    <section style="margin-top:18px"><h2>Next step for each project <span class="n">${num(moving.length)}</span></h2>
+      <div class="xlist">${moving.map(card).join("") || `<p class="muted">No project is active or in a small trial yet.</p>`}</div></section>
+    ${att.length ? `<section><h2>Ideas waiting for a decision <span class="n">${num(att.length)}</span></h2><div class="xlist">${att.slice(0, 6).map(attCard).join("")}</div>${att.length > 6 ? `<p class="small muted">and ${plural(att.length - 6, "more project")}</p>` : ""}</section>` : ""}
+    <section><div class="overview">
       <div class="ovc ${L.late.length ? "late" : ""}"><b>${num(L.late.length)}</b><span>overdue</span></div>
-      <div class="ovc"><b>${num(L.now.length + L.week.length)}</b><span>due in the next 7 days</span></div>
-      <div class="ovc"><b>${num(actives().length)} of ${num(MAX)}</b><span>active slots, besides work & savings</span></div>
       <div class="ovc"><b>${num(doneWk)}</b><span>done in the last 7 days</span></div>
-      <div class="ovc"><b>${num(Math.min(100, tot / S.fund.goal * 100))}%</b><span>of the ${num(S.fund.goal)} EGP fund</span></div></div>
-    ${noNext.length ? `<section><div class="warnbox">${noNext.map(p => `<b>${N(p.name)}</b>`).join(", ")} ${noNext.length > 1 ? "have" : "has"} no dated next step. <button class="b sm" data-a="nextFor" data-pid="${noNext[0].id}">Set it</button></div></section>` : ""}`;
+      <div class="ovc"><b>${num(actives().length)} of ${num(MAX)}</b><span>active slots, besides work & savings</span></div>
+      <div class="ovc"><b>${num(Math.min(100, tot / S.fund.goal * 100))}%</b><span>of the ${num(S.fund.goal)} EGP fund</span></div></div></section>`;
+}
+function stuckDlg(t) {
+  const p = P(t.pid);
+  dlg(`<h3>What's blocking it?</h3><p class="muted">${N(p?.name)} · ${N(t.title)}</p>
+    <label for="s-r">What is in the way</label><input id="s-r" dir="auto" placeholder="Waiting for prices, need money, need a decision…">
+    <label for="s-n">One small step that would move it (optional)</label><input id="s-n" dir="auto" placeholder="Call the supplier again, ask someone who knows…">
+    <label for="s-d">When</label><input id="s-d" type="date" value="${addDays(today(), 1)}">
+    <div class="warn" id="s-err" hidden></div>
+    <div class="row"><button class="pill" id="s-ok">Save</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  $("s-ok").onclick = () => {
+    const why = $("s-r").value.trim(), step = $("s-n").value.trim(), d = $("s-d").value;
+    if (!why) { $("s-err").hidden = false; $("s-err").textContent = "Write what is in the way."; return; }
+    if (step && !d) { $("s-err").hidden = false; $("s-err").textContent = "Give the step a date."; return; }
+    snap("mark stuck");
+    t.status = "blocked"; t.blockedBy = why;
+    t.notes = (t.notes ? t.notes.replace(/\s+$/, "") + "\n\n" : "") + `${fd(today())}: Stuck: ${why}`;
+    if (step) S.tasks.push(newTask(t.pid, t.phase, step, d));
+    save(); closeDlg(); render(); toast(step ? "Marked as stuck, with a step to move it" : "Marked as stuck", true);
+  };
 }
 function dTask(t) {
   const p = P(t.pid), f = p?.phases.find(x => x.id === t.phase), d = dueInfo(t.due);
@@ -494,7 +570,7 @@ function toggleDone(t, done) {
   if (done) {
     toast(`Done: ${t.title.slice(0, 50)}`, true);
     const p = P(t.pid);
-    if (p && isLive(p) && !nextStep(p)) setTimeout(() => nextDlg(p, t.title), 150);
+    if (p && inMotion(p) && !nextStep(p)) setTimeout(() => nextDlg(p, t.title), 150);
   }
 }
 document.addEventListener("click", e => {
@@ -551,7 +627,7 @@ function nextDlg(p, finished) {
   const cand = S.tasks.filter(t => t.pid === p.id && t.status !== "done" && !t.due).slice(0, 8);
   dlg(`<h3>${finished ? "Nice. What's next?" : "Next step"}</h3><p class="muted">${N(p.name)}</p>
     ${finished ? `<p>Finished: <b>${N(finished)}</b></p>` : ""}
-    <p class="small muted">An active project always has one dated next step.</p>
+    <p class="small muted">A project you are working on always has one dated next step.</p>
     ${cand.length ? `<label>Pick an existing task</label><div class="pick">${cand.map(t => `<button class="b" data-pick="${esc(t.id)}" dir="auto">${esc(t.title)}</button>`).join("")}</div><label for="n-t">…or write a new one</label>` : `<label for="n-t">Step</label>`}
     <input id="n-t" dir="auto" placeholder="One small, clear step">
     <label for="n-d">Date</label><input id="n-d" type="date" value="${addDays(today(), 3)}">
@@ -574,12 +650,13 @@ function setStage(p, st) {
         <div class="warn">The limit is ${num(MAX)} active projects besides work & savings: <b>${a.map(x => N(x.name)).join("</b> and <b>")}</b>. A third one splits your focus.</div>
         <p>If <b>${N(p.name)}</b> really has to start now, park one first:</p>
         <div class="pick">${a.map(x => `<button class="b" data-park="${x.id}">Park ${N(x.name)}</button>`).join("")}</div><div class="row"><button class="pill" data-a="closeDlg">Keep things as they are</button></div>`);
-      for (const b of $("dlg").querySelectorAll("[data-park]")) b.onclick = () => { P(b.dataset.park).stage = "parked"; closeDlg(); setStage(p, "active"); };
+      for (const b of $("dlg").querySelectorAll("[data-park]")) b.onclick = () => { const x = P(b.dataset.park); x.stage = "parked"; x.stageAt = today(); closeDlg(); setStage(p, "active"); };
       render(); return;
     }
   }
+  if (p.stage !== st) p.stageAt = today();
   p.stage = st; save(); render();
-  if (st === "active" && !nextStep(p)) nextDlg(p);
+  if ((st === "active" || st === "trial") && !nextStep(p)) nextDlg(p);
 }
 function textDlg(title, value, onSave, opts = {}) {
   dlg(`<h3>${esc(title)}</h3>${opts.area ? `<textarea id="x-v" dir="auto" style="min-height:300px;margin-top:10px">${esc(value)}</textarea>` : `<input id="x-v" dir="auto" value="${esc(value)}" style="margin-top:10px">`}
@@ -597,7 +674,7 @@ function projectDlg() {
   for (const b of $("np-st").querySelectorAll("button")) b.onclick = () => { st = b.dataset.st; for (const c of $("np-st").querySelectorAll("button")) c.setAttribute("aria-pressed", c === b); };
   $("np-ok").onclick = () => {
     const n = $("np-n").value.trim(); if (!n) return;
-    const id = uid(), p = { id, name: n, stage: "idea", core: false, group: $("np-g").value, summary: $("np-s").value.trim(), phases: [{ id: id + "-0", name: "الدراسة", note: "" }, { id: id + "-1", name: "الخطوات", note: "" }] };
+    const id = uid(), p = { id, name: n, stage: "idea", stageAt: today(), core: false, group: $("np-g").value, summary: $("np-s").value.trim(), phases: [{ id: id + "-0", name: "الدراسة", note: "" }, { id: id + "-1", name: "الخطوات", note: "" }] };
     S.projects.push(p); save(); closeDlg(); pTab = "all"; if (pMode !== "list") { lastOverview = pMode; pMode = "list"; } openProject(id); if (st !== "idea") setStage(p, st);
   };
 }
@@ -677,9 +754,9 @@ function rFund() {
 let ai = { busy: false, res: null, q: "", pid: "", err: "" };
 function aiContext(pid) {
   const proj = p => ({
-    id: p.id, name: p.name, group: G(grp(p))?.name, stage: p.core ? "core (always active)" : SN[p.stage], about: (p.summary || "").slice(0, 600),
+    id: p.id, name: p.name, group: G(grp(p))?.name, stage: p.core ? "core (always active)" : SN[p.stage], in_stage_since: p.stageAt || undefined, about: (p.summary || "").slice(0, 600),
     phases: p.phases.map(f => ({ name: f.name, study_notes: (f.note || "").slice(0, pid ? 2000 : 300),
-      tasks: S.tasks.filter(t => t.pid === p.id && t.phase === f.id).map(t => ({ title: t.title, status: STN[t.status], due: t.due || undefined, priority: t.priority || undefined, gate: t.kind === "gate" || undefined, done_on: t.doneAt || undefined, notes: pid && t.notes ? t.notes.slice(0, 400) : undefined })) })),
+      tasks: S.tasks.filter(t => t.pid === p.id && t.phase === f.id).map(t => ({ title: t.title, status: STN[t.status], due: t.due || undefined, priority: t.priority || undefined, gate: t.kind === "gate" || undefined, done_on: t.doneAt || undefined, stuck_because: t.status === "blocked" ? t.blockedBy || undefined : undefined, notes: pid && t.notes ? t.notes.slice(0, 400) : undefined })) })),
     contacts: Object.fromEntries(CST.map(([k, n]) => [n, S.contacts.filter(c => c.pid === p.id && c.status === k).length]).filter(x => x[1]))
   });
   return JSON.stringify({ projects: (pid ? [P(pid)] : S.projects).map(proj), fund: { goal_egp: S.fund.goal, saved_egp: S.fund.entries.reduce((s, e) => s + e.a, 0), months_logged: S.fund.entries.length }, last_reviews: S.reviews.slice(-2) });
@@ -753,6 +830,12 @@ const actions = {
   toContact: d => { cProj = ""; cTab = "all"; go("contacts", d.id); },
   toContacts: d => { cProj = d.pid || ""; cTab = "all"; go("contacts", null); },
   nextFor: d => nextDlg(P(d.pid)),
+  xDone: d => toggleDone(T(d.id), true),
+  xLater: d => { const t = T(d.id); if (!t) return; snap("postpone"); t.due = addDays(today(), +d.n); save(); render(); toast(`Moved to ${fd(t.due)}`, true); },
+  xStuck: d => { const t = T(d.id); if (t) stuckDlg(t); },
+  xUnstuck: d => { const t = T(d.id); if (!t) return; snap("unstuck"); t.status = "todo"; save(); render(); const p = P(t.pid); if (p && !nextStep(p)) nextDlg(p); },
+  xPark: d => { const p = P(d.pid); if (!p) return; snap("park"); setStage(p, "parked"); toast(`Parked: ${p.name}`, true); },
+  xAdvance: d => { const p = P(d.pid), to = { idea: "paper", paper: "trial" }[p?.stage]; if (to) { setStage(p, to); toast(`${p.name} → ${SN[to]}`); } },
   doneNext: d => { const n = nextStep(P(d.pid)); if (n) toggleDone(n, true); },
   doneT: d => { if (drawerId) closeDrawer(); toggleDone(T(d.id), true); },
   reopenT: d => { toggleDone(T(d.id), false); if (drawerId) openDrawer(d.id); },
