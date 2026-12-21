@@ -775,15 +775,15 @@ Approved scope: R1.0, R1.1, R1.2, R1.3, R2.1, R2.2, R1.4, with R6.1 done first s
 | F-02 undo reverts unrelated work | **Fixed** | `core.test.js`; UI U7 (the audit's S6 scenario), U8, U9 |
 | F-03 shared folder, two copies | **Fixed** (test folder + lock); lock across dev binary and packaged app needs a check on the Mac | `test-data-dir.test.js`, `single-instance.test.js`; UI U6 |
 | F-04 last keystrokes lost on close | **Fixed**; real window close in Electron needs a check on the Mac | `save-on-close.test.js`, `core.test.js`; UI U11–U14 |
-| F-05 step delete removes study notes | Open (R8.1, not approved) | |
-| F-06 destructive actions without confirmation | Open (R8.1). Undo of a delete is now reliable right after it (U9) | |
-| F-07 backups | Partly: `data.prev.json` keeps the version before each save; the recovery screen lists all copies with validity. Daily backup rules unchanged (R2.3) | `durable-write.test.js` |
+| F-05 step delete removes study notes | **Fixed**: a step with notes asks first, and the delete can be undone (step, notes and tasks) | walkthrough on synthetic data |
+| F-06 destructive actions without confirmation | **Fixed for the large ones**: deleting a project asks first, lists what goes and keeps its contacts by default (moved to another project); logging a fund month that exists asks add or replace. Single task, contact and month deletes stay one action behind a menu or ×, each undoable right after | UI U7, U9; walkthrough |
+| F-07 backups | Partly: `data.prev.json` keeps the version before each save; the recovery screen lists all copies with validity. Daily backup rules unchanged (R2.3). **Restore button added**: on the recovery screen and in Settings; only the app's own backup names and complete v3 data, the current file kept as `data.before-restore-<time>.json` first, the backup only read | `durable-write.test.js`; walkthrough from Settings and from a damaged file |
 | F-08 public repo / tracked seed | **Mitigated**: hook and `.gitignore`. The hook must be enabled once per clone; making the repo private is still your decision | hook tested in a scratch clone |
 | F-09 no validation on save/load | **Fixed for saves**; at load only the top-level structure is checked (deep validator R2.4 open) | `durable-write.test.js`, `core.test.js` |
 | F-10 not durable on power loss | **Fixed**; syscall order and every failure point tested, a real power cut cannot be tested here | `durable-write.test.js` |
-| F-11 save failures nearly invisible | Open (R2.5). A refused save at startup now shows the recovery screen | |
+| F-11 save failures nearly invisible | **Fixed**: a red bar and "Not saved" in the sidebar until a save works, automatic retry every 8 s, and closing or quitting is held back with Try again / Keep open / Close without saving | walkthrough with a simulated full disk; the real close in Electron needs a check on the Mac |
 | F-12 lossy legacy migration | **Removed**. A v2 file now shows the recovery screen; no automatic conversion exists (R2.6) | `core.test.js`, UI U2 |
-| F-15 API key | Partly: `key.bin` is now 0600. Plaintext fallback still exists (R3.2) | `durable-write.test.js` |
+| F-15 API key | **No longer applies**: the Assistant and the key were removed (§9.6); an old `key.bin` is deleted at startup | `main-baseline.test.js` |
 | F-17 rules only in UI | Partly: the unsaved new project (S17) is fixed; data-level rule (R4.1) open | UI U10 |
 | F-30 stale timers after undo | **Fixed** (edits flushed before undo); `uid()` unchanged | `core.test.js` |
 | All others | Unchanged, as in §4 | |
@@ -791,7 +791,8 @@ Approved scope: R1.0, R1.1, R1.2, R1.3, R2.1, R2.2, R1.4, with R6.1 done first s
 ### 9.3 Behaviour changes to know about
 
 - **A `data.json` that cannot be opened safely now stops the app on a recovery screen.** That covers empty, damaged, unreadable, an older or newer format, or missing while backups exist. Before, the app replaced it with sample data. Your current file is format v3 and loads unchanged; nothing is migrated.
-- New files can appear in the data folder: `data.prev.json` after the first save, and `data.unreadable-<time>.json` only if a file could not be opened. Nothing in `backups/` is ever modified or deleted.
+- New files can appear in the data folder: `data.prev.json` after the first save, `data.unreadable-<time>.json` only if a file could not be opened, and `data.before-restore-<time>.json` each time you restore a backup. Nothing in `backups/` is ever modified or deleted.
+- While a save is failing, closing the window or quitting asks first instead of closing.
 - `data.json` and `key.bin` become readable only by your user account (mode 0600) the next time they are written.
 - Opening the app a second time focuses the running copy instead of starting another.
 - `npm start` still uses your real data unless `PROJECTS_TRACKER_TEST_DATA_DIR` is set (README).
