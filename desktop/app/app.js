@@ -831,13 +831,15 @@ function showRecovery(r, info) {
     <p class="rec-ok">Nothing has been changed or overwritten. Saving stays off until this is fixed.</p>
     ${kept && kept.name ? `<p>An extra copy of the file, exactly as it was found, is kept next to it as <code>${esc(kept.name)}</code>.</p>`
       : kept && kept.error ? `<p class="warn">The app could not make an extra copy of the file (${esc(kept.error)}). The file itself has still not been changed.</p>` : ""}
-    <h2>Backups in the data folder</h2>
-    ${backups.length ? `<ul class="rec-list">${backups.map(b => `<li><code>${esc(b.name)}</code><span>${esc(kb(b.bytes))}</span><span class="${b.valid ? "c-green" : "c-late"}">${b.valid ? "looks valid" : "cannot be opened"}</span></li>`).join("")}</ul>` : `<p class="muted">No backups found.</p>`}
+    <h2>Copies you can restore from</h2>
+    ${backups.length ? `<ul class="rec-list">${backups.map(b => `<li><code>${esc(b.path || b.name)}</code><span>${esc(kb(b.bytes))}</span><span class="${b.valid ? "c-green" : "c-late"}">${b.valid ? "looks valid" : "cannot be opened"}</span></li>`).join("")}</ul>` : `<p class="muted">No backups found.</p>`}
     <h2>How to restore a backup</h2>
     <ol class="rec-steps">
       <li>Click <b>Show data folder</b>, then quit Projects Tracker with ⌘Q.</li>
       <li>In the data folder, move <code>data.json</code> (if it is there) to your Desktop. Do not delete it.</li>
-      <li>Open the <code>backups</code> folder and copy ${newest ? `<code>${esc(newest.name)}</code>, the newest backup that looks valid,` : "the newest backup that looks valid"} into the data folder.</li>
+      <li>${newest && newest.path === "data.prev.json"
+        ? `Make a copy of <code>data.prev.json</code>, the newest copy that looks valid. It is in the data folder itself.`
+        : `Open the <code>backups</code> folder and copy ${newest ? `<code>${esc(newest.name)}</code>, the newest backup that looks valid,` : "the newest backup that looks valid"} into the data folder.`}</li>
       <li>Rename the copy to <code>data.json</code>, then open Projects Tracker again.</li>
     </ol>
     <div class="row"><button class="pill" data-r="reveal">Show data folder</button>${p.kind === "missing" ? `<button class="b g" data-r="fresh">Start with sample data instead…</button>` : ""}</div>

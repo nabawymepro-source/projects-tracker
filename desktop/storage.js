@@ -11,31 +11,61 @@ const { classifyData } = require("./app/core.js");
 const files = dir => ({
   dir,
   data: path.join(dir, "data.json"),
+  prev: path.join(dir, "data.prev.json"),
   key: path.join(dir, "key.bin"),
   backups: path.join(dir, "backups")
 });
 
-function writeAtomic(dir, file, data) {
-  fs.mkdirSync(dir, { recursive: true });
-  const tmp = file + ".tmp";
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, file);
+// Writes `data` to `file` so that, even after a crash or power cut, the file
+// holds either its old content or the new content in full, never a mix or
+// nothing: write a uniquely named temp file, flush it to disk (fsync, which
+// Node turns into F_FULLFSYNC on macOS), rename it over the target, then
+// flush the folder so the rename itself is on disk. The file is private to
+// the user (mode 0600). `io` is only replaced in tests.
+function writeDurable(dir, file, data, io = fs) {
+  io.mkdirSync(dir, { recursive: true });
+  const tmp = `${file}.${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`;
+  let fd = null;
+  try {
+    fd = io.openSync(tmp, "wx", 0o600);
+    io.writeFileSync(fd, data);
+    io.fsyncSync(fd);
+    io.closeSync(fd); fd = null;
+    io.renameSync(tmp, file);
+  } catch (err) {
+    if (fd !== null) { try { io.closeSync(fd); } catch {} }
+    try { io.unlinkSync(tmp); } catch {}
+    throw err;
+  }
+  syncFolder(dir, io);
+}
+function syncFolder(dir, io = fs) {
+  let fd = null;
+  try { fd = io.openSync(dir, "r"); io.fsyncSync(fd); }
+  catch {} // some file systems cannot fsync a folder; the rename has still happened
+  finally { if (fd !== null) { try { io.closeSync(fd); } catch {} } }
 }
 
 /* ---------- data file ---------- */
 const BACKUP_NAME = /^data-\d{4}-\d{2}-\d{2}\.json$/;
 const OTHER_COPY = /^data[.-].+\.json$/; // data.prev.json, data.unreadable-*.json, data-*.json
 
-// Daily backups, newest first, each checked with classifyData. Read-only.
+// Copies a damaged data.json could be restored from, newest first, each
+// checked with classifyData: data.prev.json (the version before the last
+// save), then the daily backups. Read-only.
 function listBackups(dir, limit = 20) {
-  let names;
-  try { names = fs.readdirSync(files(dir).backups).filter(n => BACKUP_NAME.test(n)).sort().reverse(); } catch { return []; }
-  return names.slice(0, limit).map(name => {
+  const f = files(dir);
+  const check = (rel, p) => {
     try {
-      const text = fs.readFileSync(path.join(files(dir).backups, name), "utf8");
-      return { name, bytes: Buffer.byteLength(text), valid: classifyData(text).ok };
-    } catch { return { name, bytes: null, valid: false }; }
-  });
+      const text = fs.readFileSync(p, "utf8");
+      return { name: path.basename(p), path: rel, bytes: Buffer.byteLength(text), valid: classifyData(text).ok };
+    } catch { return { name: path.basename(p), path: rel, bytes: null, valid: false }; }
+  };
+  const out = fs.existsSync(f.prev) ? [check("data.prev.json", f.prev)] : [];
+  let names = [];
+  try { names = fs.readdirSync(f.backups).filter(n => BACKUP_NAME.test(n)).sort().reverse(); } catch {}
+  for (const n of names.slice(0, limit)) out.push(check("backups/" + n, path.join(f.backups, n)));
+  return out;
 }
 
 // True when the folder holds any earlier copy of the data, so a missing
@@ -97,9 +127,24 @@ function backupPrevious(dir) {
   } catch {}
 }
 
+// Keeps the current data.json as data.prev.json before it is replaced, if it
+// is valid. A failure here does not stop the save itself.
+function keepPrevious(dir) {
+  const f = files(dir);
+  let text;
+  try { text = fs.readFileSync(f.data, "utf8"); } catch { return; }
+  if (!classifyData(text).ok) return;
+  try { writeDurable(dir, f.prev, text); } catch {}
+}
+
+// Refuses anything that is not complete v3 data, so a bug in the page can
+// never write a file the app would then refuse to open.
 function saveData(dir, json) {
+  const c = classifyData(json);
+  if (!c.ok) throw new Error(`Refusing to save: the data is not in the expected format (${c.kind}).`);
   backupPrevious(dir);
-  writeAtomic(dir, files(dir).data, json);
+  keepPrevious(dir);
+  writeDurable(dir, files(dir).data, json);
   return true;
 }
 
@@ -114,8 +159,8 @@ function readKey(dir, safeStorage) {
 function writeKey(dir, safeStorage, key) {
   key = String(key || "").trim();
   if (!key) { try { fs.rmSync(files(dir).key); } catch {} return false; }
-  writeAtomic(dir, files(dir).key, safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : Buffer.from(key));
+  writeDurable(dir, files(dir).key, safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : Buffer.from(key));
   return true;
 }
 
-module.exports = { files, writeAtomic, loadForBoot, listBackups, preserveUnreadable, saveData, readKey, writeKey };
+module.exports = { files, writeDurable, loadForBoot, listBackups, preserveUnreadable, saveData, readKey, writeKey };

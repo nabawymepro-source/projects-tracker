@@ -40,8 +40,8 @@ for (const [label, text] of Object.entries(BAD)) {
     assert.equal(r.problem.kind, label === "whitespace" ? "empty" : label);
     assert.ok(!JSON.stringify(r).includes("USER_DATA"), "the result does not echo the file's content");
     assert.deepEqual(r.backups, [
-      { name: "data-2026-12-20.json", bytes: Buffer.byteLength(good("yesterday")), valid: true },
-      { name: "data-2026-12-19.json", bytes: 7, valid: false }
+      { name: "data-2026-12-20.json", path: "backups/data-2026-12-20.json", bytes: Buffer.byteLength(good("yesterday")), valid: true },
+      { name: "data-2026-12-19.json", path: "backups/data-2026-12-19.json", bytes: 7, valid: false }
     ]);
     assert.match(r.preserved.name, /^data\.unreadable-.+\.json$/);
     assert.equal(fs.readFileSync(path.join(dir, r.preserved.name), "utf8"), text, "the copy is exact");
