@@ -41,28 +41,78 @@ function save() {
   clearTimeout(wt);
   wt = setTimeout(writeNow, 250);
 }
+// A failed save stays visible (bar at the top, red status in the sidebar)
+// and is retried every few seconds until one succeeds. Each save carries the
+// whole data, so only the result of the latest one matters.
+let saveErr = null, savedAt = null, saveSeq = 0, inflight = 0, retryT;
 function writeNow() {
   clearTimeout(wt); wt = null;
   if (!dirty || !fileOn || !window.store) return;
   dirty = false;
-  window.store.save(JSON.stringify(S, null, 1)).catch(e => { dirty = true; toast("Couldn't save: " + e.message); });
+  const n = ++saveSeq; inflight++;
+  window.store.save(JSON.stringify(S, null, 1)).then(() => {
+    inflight--;
+    if (n === saveSeq) { savedAt = new Date(); setSaveError(null); }
+  }, e => {
+    inflight--; dirty = true;
+    if (n === saveSeq) setSaveError(saveReason(e));
+  });
+}
+// Turns the error from the main process into a sentence for the user.
+function saveReason(e) {
+  const m = String((e && e.message) || e || "").replace(/^Error invoking remote method '[^']*': /, "").replace(/^(Error: )+/, "");
+  const code = (/\b(ENOSPC|EDQUOT|EACCES|EPERM|EROFS|EIO|EBUSY|ENOENT)\b/.exec(m) || [])[1];
+  return ({ ENOSPC: "The disk is full", EDQUOT: "The disk is full", EACCES: "The app is not allowed to write to its data folder", EPERM: "The app is not allowed to write to its data folder",
+    EROFS: "The disk is read-only", EIO: "The disk could not be written to", EBUSY: "The data file is busy", ENOENT: "The data folder could not be found" })[code] || m.replace(/\.$/, "") || "The data file could not be written";
+}
+function setSaveError(msg) {
+  const was = saveErr; saveErr = msg;
+  clearTimeout(retryT);
+  if (msg) retryT = setTimeout(() => { if (saveErr) { dirty = true; writeNow(); } }, 8000);
+  if (was !== msg || !msg) renderSaveState();
+  if (was && !msg) toast("Saved. Your changes are on this Mac again.");
+}
+function renderSaveState() {
+  const bar = $("savebar");
+  bar.hidden = !saveErr;
+  if (saveErr) bar.innerHTML = `<div><b>Your latest changes are not saved.</b> ${esc(saveErr)}. The app keeps trying; leave it open.</div>
+    <div class="row"><button class="pill sm" data-a="saveRetry">Try again now</button><button class="b" data-a="reveal">Show data file</button></div>`;
+  setStoreLabel(storeInfo);
 }
 // Fields wait ~0.4 s before applying what was typed (see createDeferredEdits).
 const edits = PTCore.createDeferredEdits();
 // When the window closes: commit the focused field, apply waiting edits and
 // write synchronously, so closing right after typing loses nothing.
+// Returns false only when there are changes that could not be written.
 function saveBeforeClose() {
-  if (!S || !fileOn || !window.store) return;
+  if (!S || !fileOn || !window.store || !window.store.saveNow) return true;
   const el = document.activeElement;
   if (el && el !== document.body && typeof el.blur === "function") el.blur(); // fires "change" on edited inputs
   edits.flush();
-  if (!dirty) return;
+  if (!dirty && !inflight && !saveErr) return true;
   clearTimeout(wt); wt = null;
-  const r = window.store.saveNow ? window.store.saveNow(JSON.stringify(S, null, 1)) : null;
-  if (r && r.ok) dirty = false;
+  const r = window.store.saveNow(JSON.stringify(S, null, 1));
+  if (r && r.ok) { dirty = false; saveSeq++; savedAt = new Date(); if (saveErr) setSaveError(null); return true; }
+  dirty = true; setSaveError(saveReason(r && r.error));
+  return false;
 }
-addEventListener("beforeunload", saveBeforeClose);
+// While changes cannot be written, closing the window (or quitting) is held
+// back and the user is asked; "Close without saving" lets it go.
+let closeAnyway = false;
+addEventListener("beforeunload", e => {
+  if (saveBeforeClose() || closeAnyway) return;
+  e.preventDefault(); e.returnValue = false; // keeps the window open
+  setTimeout(closeBlockedDlg, 0);
+});
 addEventListener("pagehide", saveBeforeClose);
+function closeBlockedDlg() {
+  dlg(`<h3>Your latest changes could not be saved</h3>
+    <p>${esc(saveErr || "The data file could not be written")}. The window stays open so they are not lost.</p>
+    <p class="small muted">${savedAt ? `Everything up to ${savedAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })} is saved. ` : ""}Free some disk space or check the data folder, then try again. Closing without saving loses only the changes since the last save.</p>
+    <div class="row"><button class="pill" id="cb-retry">Try saving again</button><button class="b" data-a="closeDlg">Keep the window open</button><button class="b danger" id="cb-close">Close without saving</button></div>`);
+  $("cb-retry").onclick = () => { if (saveBeforeClose()) { closeDlg(); toast("Saved. You can close the window now."); } else closeBlockedDlg(); };
+  $("cb-close").onclick = () => { closeAnyway = true; closeDlg(); window.close(); };
+}
 // Switching to another app: apply waiting edits and write now.
 addEventListener("blur", () => { if (S) { edits.flush({ refresh: true }); writeNow(); } });
 document.addEventListener("visibilitychange", () => { if (document.hidden && S) { edits.flush({ refresh: true }); writeNow(); } });
@@ -1295,6 +1345,7 @@ const actions = {
   copy: (d, el) => navigator.clipboard.writeText(d.v).then(() => { el.textContent = "Copied"; setTimeout(() => el.textContent = "Copy", 1200); }),
   map: d => window.store?.open(d.v),
   reveal: () => window.store?.reveal(),
+  saveRetry: () => { dirty = true; writeNow(); },
   restoreList: async () => {
     const list = await window.store.backups().catch(() => null);
     if (!list) return toast("Couldn't read the backups folder.");
@@ -1428,9 +1479,15 @@ function showRecovery(r, info) {
   };
   setTimeout(() => el.querySelector("button")?.focus(), 30);
 }
+let storeInfo = null;
 function setStoreLabel(info) {
-  if (info && info.testMode) { document.body.classList.add("testdata"); $("store").innerHTML = "TEST DATA<br>Not your real data"; }
-  else $("store").innerHTML = window.store ? "Projects Tracker<br>Saved on this Mac" : "Preview<br>Saved in this browser";
+  storeInfo = info;
+  const el = $("store");
+  if (info && info.testMode) document.body.classList.add("testdata");
+  el.classList.toggle("unsaved", !!saveErr);
+  if (saveErr) el.innerHTML = "Not saved<br>Trying again…";
+  else if (info && info.testMode) el.innerHTML = "TEST DATA<br>Not your real data";
+  else el.innerHTML = window.store ? `Projects Tracker<br>Saved on this Mac${savedAt ? " · " + savedAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""}` : "Preview<br>Saved in this browser";
 }
 
 /* ================= boot ================= */

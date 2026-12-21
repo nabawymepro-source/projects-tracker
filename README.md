@@ -14,6 +14,10 @@ A small Mac desktop app for managing personal projects step by step, from idea t
 
 Your data is stored in one JSON file on your Mac (`~/Library/Application Support/Projects Tracker/data.json`), with a daily backup next to it. Nothing is sent over the internet: the app has no online features. `desktop/app/seed.js` is only sample data for the first launch.
 
+## If a save fails
+
+The sidebar shows "Saved on this Mac" with the time of the last save. If a save fails (a full disk, for example), a red bar stays at the top of the window and the sidebar says **Not saved** until a save works again; the app retries every few seconds, and the bar has **Try again now**. While changes are unsaved, closing the window or quitting is held back with a dialog: **Try saving again**, **Keep the window open**, or **Close without saving**, which loses only the changes since the last save.
+
 ## If the app cannot open your data
 
 When `data.json` is empty, damaged, unreadable, from another format version, or missing while backups exist, the app does **not** replace it with sample data. It shows a recovery screen, keeps an exact extra copy of the file (`data.unreadable-<time>.json`), and turns saving off.
