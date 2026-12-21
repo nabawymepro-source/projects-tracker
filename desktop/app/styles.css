@@ -364,3 +364,17 @@ ul.rv-past{margin:8px 0 0;padding-inline-start:18px;font-size:13.5px;display:gri
 .pl .pl-t{flex:1;width:auto;font-size:14px}
 .pl .pl-t:disabled{color:var(--mute);background:var(--soft)}
 .dlg:has(.plan){width:min(640px,100%)}
+
+/* Small trial */
+.trc{background:var(--bubble);border-radius:14px;padding:14px 16px;margin:18px 0 6px}
+.trc.ended{box-shadow:inset 3px 0 0 var(--late)}
+.trc-h{display:flex;align-items:center;gap:8px}.trc-h .chip{margin-inline-start:auto}
+.trg{font-size:16px;margin:8px 0 6px}
+.trm{display:flex;align-items:center;gap:10px;font-size:13.5px;margin-top:6px}
+.trm span:first-child{min-width:150px}.trm .meter{flex:1;max-width:260px;height:7px}
+.trm.over{color:var(--late)}.trm.over .meter i{background:var(--late)}
+.trl{list-style:none;padding:0;margin:10px 0 0;font-size:13.5px;display:grid;gap:3px}
+details.trh{margin-top:10px;font-size:13.5px}details.trh summary{cursor:pointer;color:var(--mute)}details.trh p{margin:6px 0}
+.trsum{background:var(--bubble);border-radius:12px;padding:8px 14px;margin:10px 0}.trsum p{margin:6px 0;font-size:14px}
+.xtr{font-size:13.5px;color:var(--blue);margin-top:6px}.xtr.over{color:var(--late)}
+.trhi{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}.trhi p{margin:2px 0}

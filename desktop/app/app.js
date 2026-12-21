@@ -98,8 +98,40 @@ const inMotion = p => isLive(p) || p?.stage === "trial";
 function lastProgress(p) {
   let last = p.stageAt || "";
   for (const t of S.tasks) if (t.pid === p.id && t.doneAt && t.doneAt > last) last = t.doneAt;
+  for (const r of (p.trial && p.trial.results) || []) if (r.date > last) last = r.date;
   return last || null;
 }
+// A small trial: what is tested, the number that means success, the most to
+// spend, and its dates. p.trial = { goal, target, unit, budget, start, end,
+// results: [{ date, value, spent, note }] }. Finished trials move to
+// p.trialHistory with the decision taken.
+function trialStats(p) {
+  const tr = p && p.trial; if (!tr) return null;
+  const res = tr.results || [];
+  const got = res.reduce((n, r) => n + (Number(r.value) || 0), 0), spent = res.reduce((n, r) => n + (Number(r.spent) || 0), 0);
+  const left = tr.end ? days(today(), tr.end) : null;
+  return { tr, got, spent, left, ended: left !== null && left < 0, pct: tr.target ? Math.min(100, got / tr.target * 100) : 0,
+    reached: tr.target ? got >= tr.target : null, over: tr.budget ? spent > tr.budget : false, bpct: tr.budget ? Math.min(100, spent / tr.budget * 100) : 0 };
+}
+// One line of trial numbers, as HTML. Each part is isolated so an Arabic unit
+// never reorders the numbers around it.
+function trialLine(p) {
+  const x = trialStats(p); if (!x) return "";
+  const { tr } = x, unit = tr.unit ? ` ${N(tr.unit)}` : "";
+  const parts = [tr.target ? `${num(x.got)} of ${num(tr.target)}${unit}` : `${num(x.got)}${unit}`,
+    tr.budget ? `${num(x.spent)} of ${num(tr.budget)} EGP spent` : x.spent ? `${num(x.spent)} EGP spent` : "",
+    x.left === null ? "" : x.left > 1 ? `${plural(x.left, "day")} left` : x.left === 1 ? "ends tomorrow" : x.left === 0 ? "ends today" : `ended ${plural(-x.left, "day")} ago`];
+  return parts.filter(Boolean).map(t => `<bdi dir="ltr">${t}</bdi>`).join(" · ");
+}
+// Moves the current trial into the project's history with its outcome.
+function archiveTrial(p, outcome) {
+  const { decisionNote, ...tr } = p.trial;
+  const x = trialStats(p);
+  p.trialHistory = [...(p.trialHistory || []), { ...tr, got: x.got, spent: x.spent, outcome, note: decisionNote || "", decidedAt: today() }];
+  p.trial = null;
+}
+const OUTCOME = { scale: "Scaled up to active", adjust: "Adjusted, new trial", stop: "Stopped and parked", moved: "Stage changed" };
+
 // Days since the last sign of progress, or null if none is recorded.
 function idleDays(p) { const last = lastProgress(p); return last ? days(last, today()) : null; }
 // Ideas and studies waiting for a decision: nothing planned, or untouched for 30+ days.
@@ -341,6 +373,7 @@ function dProject(p) {
       <button class="lnk" data-a="filterG" data-g="${grp(p)}">${N(G(grp(p))?.name)}</button>
       ${cs.length ? `<span class="sep">·</span><button class="lnk" data-a="toContacts" data-pid="${p.id}">${plural(cs.length, "contact")}</button>` : ""}
       ${dn && showDone[p.id] ? `<span class="sep">·</span><button class="lnk" data-a="toggleDone" data-pid="${p.id}">Hide done</button>` : ""}</div>
+    ${trialCard(p)}
     <div class="steps" dir="${/[\u0600-\u06FF]/.test(p.phases.map(f => f.name).join("")) ? "rtl" : "ltr"}">${lead && !showE ? `<button class="earlier" data-a="earlier" data-pid="${p.id}">${I("i-chev")}${plural(lead, "earlier step")}</button>` : ""}
       ${phases.filter((ph, i) => showE || i >= lead).map(stepHtml).join("")}
       <button class="earlier" data-a="addPhase" data-pid="${p.id}" style="color:var(--mute)">${I("i-plus")}Add a step</button></div>`;
@@ -402,7 +435,7 @@ function dOverview() {
   const doneWk = S.tasks.filter(x => x.status === "done" && x.doneAt && days(x.doneAt, t) <= 7).length, tot = S.fund.entries.reduce((s, e) => s + e.a, 0);
   const rtl = s => /[\u0600-\u06FF]/.test(s) ? "rtl" : "ltr";
   // One card per project being executed: its next step, with one-click actions.
-  const moving = S.projects.filter(inMotion).map(p => {
+  const moving = S.projects.filter(p => inMotion(p) && !(p.stage === "trial" && trialStats(p)?.ended)).map(p => {
     const ns = nextStep(p), stuck = S.tasks.find(x => x.pid === p.id && x.status === "blocked");
     return { p, ns, stuck, key: ns ? ns.due : stuck ? "8" : "9" };
   }).sort((a, b) => a.key.localeCompare(b.key) || (b.p.core - a.p.core));
@@ -411,19 +444,20 @@ function dOverview() {
   const stall = p => { const n = p.core ? null : idleDays(p); return n !== null && n >= 7 ? n : null; };
   const stallNote = p => stall(p) !== null ? `<span class="xs">No progress for ${plural(stall(p), "day")}</span>` : "";
   const parkBtn = p => stall(p) !== null ? `<button class="b sm g" data-a="xPark" data-pid="${esc(p.id)}">Park it</button>` : "";
+  const trialRow = p => { const l = trialLine(p); return l ? `<div class="xtr ${trialStats(p).over ? "over" : ""}" dir="ltr"><b>Trial:</b> ${l}</div>` : p.stage === "trial" ? `<div class="xtr"><button class="lnk" data-a="trialSet" data-pid="${esc(p.id)}">Set the trial goal</button></div>` : ""; };
   const card = ({ p, ns, stuck }) => {
     if (ns) {
       const d = dueInfo(ns.due);
-      return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip ${d.c}">${esc(d.t)}</span></div>
+      return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip ${d.c}">${esc(d.t)}</span></div>${trialRow(p)}
         <div class="xt" dir="auto">${esc(ns.title)}</div>
         <div class="xa"><button class="pill sm" data-a="xDone" data-id="${esc(ns.id)}">${I("i-check")}Done</button>
           <button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="1">Tomorrow</button><button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="3">In 3 days</button><button class="b sm" data-a="xLater" data-id="${esc(ns.id)}" data-n="7">Next week</button>
           <button class="b sm g" data-a="xStuck" data-id="${esc(ns.id)}"><bdi dir="ltr">I'm stuck…</bdi></button>${parkBtn(p)}</div></div>`;
     }
-    if (stuck) return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip late">Stuck</span></div>
+    if (stuck) return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip late">Stuck</span></div>${trialRow(p)}
         <div class="xt" dir="auto">${esc(stuck.title)}</div>${stuck.blockedBy ? `<div class="xw" dir="auto">${esc(stuck.blockedBy)}</div>` : ""}
         <div class="xa"><button class="pill sm" data-a="nextFor" data-pid="${esc(p.id)}">Plan a step to unblock it</button><button class="b sm" data-a="xUnstuck" data-id="${esc(stuck.id)}">It's moving again</button>${parkBtn(p)}</div></div>`;
-    return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip late">No next step</span></div>
+    return `<div class="xcard" dir="${rtl(p.name)}">${head(p)}${stallNote(p)}<span class="chip late">No next step</span></div>${trialRow(p)}
         <div class="xa"><button class="pill sm" data-a="nextFor" data-pid="${esc(p.id)}">Set the next step</button><button class="b sm g" data-a="askProject" data-pid="${esc(p.id)}">${I("i-spark")}Ask Claude</button>${parkBtn(p)}</div></div>`;
   };
   // Ideas and studies waiting for a decision: move forward or park.
@@ -433,8 +467,12 @@ function dOverview() {
     return `<div class="xcard att" dir="${rtl(p.name)}">${head(p)}<span class="chip gate">${esc(why)}</span></div>
       <div class="xa"><button class="b sm" data-a="stagePlan" data-pid="${esc(p.id)}">Plan this stage</button><button class="b sm" data-a="xAdvance" data-pid="${esc(p.id)}">Move to ${SN[NEXT[p.stage]]}</button><button class="b sm g" data-a="xPark" data-pid="${esc(p.id)}">Park it</button></div></div>`;
   };
+  const ended = S.projects.filter(p => p.stage === "trial" && trialStats(p)?.ended);
   setBar(`<button class="b g" data-a="askWeek">${I("i-spark")}Plan my week with Claude</button>`);
   $("main").innerHTML = `<div class="doc-h"><h1>${esc(fdl(t))}</h1><p class="desc">${L.late.length ? `${plural(L.late.length, "task")} overdue. ` : ""}${L.now.length + L.week.length ? `${plural(L.now.length + L.week.length, "task")} due in the next 7 days.` : "Nothing due this week."}</p></div>
+    ${ended.length ? `<section style="margin-top:18px"><h2>Trials that ended <span class="n">${num(ended.length)}</span></h2><div class="xlist">${ended.map(p => `<div class="xcard trend" dir="${rtl(p.name)}">${head(p)}<span class="chip late">Decision needed</span></div>
+      <div class="xtr" dir="ltr"><b>Trial:</b> ${trialLine(p)}</div><div class="xt" dir="auto">${esc(p.trial.goal)}</div>
+      <div class="xa"><button class="pill sm" data-a="trialEnd" data-pid="${esc(p.id)}">Decide: scale, adjust or stop</button><button class="b sm g" data-a="trialLog" data-pid="${esc(p.id)}">Log a late result</button></div></div>`).join("")}</div></section>` : ""}
     <section style="margin-top:18px"><h2>Next step for each project <span class="n">${num(moving.length)}</span></h2>
       <div class="xlist">${moving.map(card).join("") || `<p class="muted">No project is active or in a small trial yet.</p>`}</div></section>
     ${att.length ? `<section><h2>Ideas waiting for a decision <span class="n">${num(att.length)}</span></h2><div class="xlist">${att.slice(0, 6).map(attCard).join("")}</div>${att.length > 6 ? `<p class="small muted">and ${plural(att.length - 6, "more project")}</p>` : ""}</section>` : ""}
@@ -443,6 +481,98 @@ function dOverview() {
       <div class="ovc"><b>${num(doneWk)}</b><span>done in the last 7 days</span></div>
       <div class="ovc"><b>${num(actives().length)} of ${num(MAX)}</b><span>active slots, besides work & savings</span></div>
       <div class="ovc"><b>${num(Math.min(100, tot / S.fund.goal * 100))}%</b><span>of the ${num(S.fund.goal)} EGP fund</span></div></div></section>`;
+}
+function trialDlg(p, { thenPlan = false } = {}) {
+  const tr = p.trial || {};
+  dlg(`<h3>${p.trial ? "Edit the trial" : "Set up the small trial"}</h3><p class="muted">${N(p.name)}</p>
+    <p class="small muted">A small trial answers one question with real numbers before you spend more.</p>
+    <label for="tr-g">What are you testing?</label><input id="tr-g" dir="auto" value="${esc(tr.goal || "")}" placeholder="هل الناس هتشتري ده بالسعر ده؟">
+    <div class="fields" style="grid-template-columns:1fr 1fr">
+      <div><label for="tr-t">Success means at least</label><input id="tr-t" type="number" min="0" step="1" value="${esc(tr.target ?? "")}" placeholder="10"></div>
+      <div><label for="tr-u">of what</label><input id="tr-u" dir="auto" value="${esc(tr.unit || "")}" placeholder="طلبات، عملاء، كيلو…"></div>
+      <div><label for="tr-b">The most you will spend (EGP)</label><input id="tr-b" type="number" min="0" step="100" value="${esc(tr.budget ?? "")}"></div>
+      <div></div>
+      <div><label for="tr-s">From</label><input id="tr-s" type="date" value="${esc(tr.start || today())}"></div>
+      <div><label for="tr-e">Until</label><input id="tr-e" type="date" value="${esc(tr.end || addDays(today(), 30))}"></div></div>
+    <div class="warn" id="tr-err" hidden></div>
+    <div class="row"><button class="pill" id="tr-ok">Save</button><button class="b g" id="tr-skip">${p.trial ? "Cancel" : "Later"}</button></div>`);
+  const err = m => { $("tr-err").hidden = false; $("tr-err").textContent = m; };
+  $("tr-skip").onclick = () => { closeDlg(); if (thenPlan) stagePlanDlg(p, "trial"); };
+  $("tr-ok").onclick = () => {
+    const goal = $("tr-g").value.trim(), target = $("tr-t").value === "" ? null : Number($("tr-t").value), budget = $("tr-b").value === "" ? null : Number($("tr-b").value);
+    const start = $("tr-s").value, end = $("tr-e").value;
+    if (!goal) return err("Write what you are testing.");
+    if (!end || (start && end < start)) return err("Give the trial an end date after its start.");
+    if ((target !== null && !(target >= 0)) || (budget !== null && !(budget >= 0))) return err("Numbers must be zero or more.");
+    p.trial = { ...(p.trial || { results: [] }), goal, target, unit: $("tr-u").value.trim(), budget, start: start || today(), end };
+    save(); closeDlg(); render(); toast(thenPlan || !tr.goal ? "Trial set up" : "Trial updated");
+    if (thenPlan) stagePlanDlg(p, "trial");
+  };
+}
+function trialLogDlg(p) {
+  const tr = p.trial; if (!tr) return;
+  dlg(`<h3>Log a trial result</h3><p class="muted">${N(p.name)} · ${N(tr.goal)}</p>
+    <div class="fields" style="grid-template-columns:1fr 1fr">
+      <div><label for="tl-v">How many ${esc(tr.unit || "results")} since the last entry?</label><input id="tl-v" type="number" step="any" placeholder="0"></div>
+      <div><label for="tl-s">Money spent on it (EGP)</label><input id="tl-s" type="number" min="0" step="any" placeholder="0"></div>
+      <div style="grid-column:span 2"><label for="tl-n">What happened</label><input id="tl-n" dir="auto" placeholder="مثلا: اتباع 3 من أول إعلان، الناس سألت على التوصيل"></div>
+      <div><label for="tl-d">Date</label><input id="tl-d" type="date" value="${today()}"></div></div>
+    <div class="warn" id="tl-err" hidden></div>
+    <div class="row"><button class="pill" id="tl-ok">Save</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  $("tl-ok").onclick = () => {
+    const value = Number($("tl-v").value || 0), spent = Number($("tl-s").value || 0), note = $("tl-n").value.trim(), date = $("tl-d").value || today();
+    if (!value && !spent && !note) { $("tl-err").hidden = false; $("tl-err").textContent = "Enter a number, an amount or a note."; return; }
+    if (!(spent >= 0)) { $("tl-err").hidden = false; $("tl-err").textContent = "Money spent cannot be negative."; return; }
+    snap("log trial result");
+    tr.results = [...(tr.results || []), { date, value, spent, note }];
+    save(); closeDlg(); render();
+    const x = trialStats(p);
+    toast(x.over ? `Over the trial budget: ${num(x.spent)} of ${num(tr.budget)} EGP` : "Result logged", true);
+  };
+}
+// The end of a trial is a decision: scale up, adjust and try again, or stop.
+function trialEndDlg(p) {
+  const x = trialStats(p); if (!x) return;
+  const { tr } = x;
+  dlg(`<h3>Trial result</h3><p class="muted">${N(p.name)}</p>
+    <div class="trsum"><p dir="auto"><b>Tested:</b> ${esc(tr.goal)}</p><p dir="ltr">${trialLine(p)}</p>
+      ${x.reached === null ? "" : `<p class="${x.reached ? "c-green" : "c-late"}"><b>${x.reached ? "The target was reached." : "The target was not reached."}</b></p>`}
+      ${x.over ? `<p class="c-late">Spending went over the limit.</p>` : ""}</div>
+    <label for="te-n">Why this decision, in one line</label><input id="te-n" dir="auto" value="${esc(tr.decisionNote || "")}">
+    <div class="pick"><button class="b" data-te="scale">Scale up: make it an active project</button>
+      <button class="b" data-te="adjust">Adjust and run another trial</button>
+      <button class="b" data-te="stop">Stop: park the project</button></div>
+    <div class="row"><button class="b g" data-a="closeDlg">Decide later</button></div>`);
+  for (const b of $("dlg").querySelectorAll("[data-te]")) b.onclick = () => {
+    const k = b.dataset.te;
+    tr.decisionNote = $("te-n").value.trim();
+    closeDlg();
+    if (k === "adjust") {
+      archiveTrial(p, "adjust");
+      p.trial = { goal: tr.goal, target: tr.target, unit: tr.unit, budget: tr.budget, start: today(), end: addDays(today(), 30), results: [] };
+      save(); render(); trialDlg(p);
+    } else {
+      setStage(p, k === "scale" ? "active" : "parked"); // the trial is archived when the stage changes
+      if (p.stage !== "trial") toast(k === "scale" ? `${p.name} is now active` : `${p.name} is parked`);
+    }
+  };
+}
+// Trial card on the project page: progress, money, days left, and history.
+function trialCard(p) {
+  const x = trialStats(p), hist = p.trialHistory || [];
+  const histHtml = hist.length ? `<details class="trh"><summary>${plural(hist.length, "earlier trial")}</summary>${hist.slice().reverse().map(h => `<div class="trhi"><p dir="auto">${esc(h.goal)}</p>
+      <p class="small" dir="ltr"><bdi dir="ltr">${esc(fd(h.start))} – ${esc(fd(h.end))}</bdi> · <bdi dir="ltr">${num(h.got || 0)}${h.target ? " of " + num(h.target) : ""}${h.unit ? " " + N(h.unit) : ""}</bdi> · <bdi dir="ltr">${num(h.spent || 0)} EGP</bdi> · <b>${esc(OUTCOME[h.outcome] || h.outcome)}</b></p>
+      ${h.note ? `<p class="small muted" dir="auto">${esc(h.note)}</p>` : ""}</div>`).join("")}</details>` : "";
+  if (!x) return p.stage === "trial" ? `<div class="trc"><div class="trc-h"><b>Small trial</b><span class="chip late">No goal yet</span></div><p class="small muted">Set what you are testing, the number that means success, the most you will spend and the end date.</p><div class="xa"><button class="pill sm" data-a="trialSet" data-pid="${esc(p.id)}">Set up the trial</button></div>${histHtml}</div>` : histHtml ? `<div class="trc">${histHtml}</div>` : "";
+  const { tr } = x, last = (tr.results || []).slice(-3).reverse();
+  return `<div class="trc ${x.ended ? "ended" : ""}"><div class="trc-h"><b>Small trial</b><span class="chip ${x.ended ? "late" : x.left !== null && x.left <= 3 ? "today" : ""}">${esc(x.left === null ? "" : x.ended ? `ended ${plural(-x.left, "day")} ago` : x.left === 0 ? "ends today" : `${plural(x.left, "day")} left`)}</span></div>
+    <p class="trg" dir="auto">${esc(tr.goal)}</p>
+    <div class="trm"><span>${tr.target ? `${num(x.got)} of ${num(tr.target)} ${esc(tr.unit || "")}` : `${num(x.got)} ${esc(tr.unit || "")}`}</span>${tr.target ? `<span class="meter"><i style="width:${x.pct}%"></i></span>` : ""}</div>
+    ${tr.budget || x.spent ? `<div class="trm ${x.over ? "over" : ""}"><span>${num(x.spent)}${tr.budget ? ` of ${num(tr.budget)}` : ""} EGP spent</span>${tr.budget ? `<span class="meter"><i style="width:${x.bpct}%"></i></span>` : ""}</div>` : ""}
+    ${last.length ? `<ul class="trl">${last.map(r => `<li dir="auto"><span class="muted">${esc(fd(r.date))}</span> ${r.value ? `+${num(r.value)}` : ""}${r.spent ? ` · ${num(r.spent)} EGP` : ""}${r.note ? ` · ${esc(r.note)}` : ""}</li>`).join("")}</ul>` : ""}
+    <div class="xa">${x.ended ? `<button class="pill sm" data-a="trialEnd" data-pid="${esc(p.id)}">Decide: scale, adjust or stop</button>` : `<button class="pill sm" data-a="trialLog" data-pid="${esc(p.id)}">Log a result</button>`}
+      ${x.ended ? `<button class="b sm" data-a="trialLog" data-pid="${esc(p.id)}">Log a late result</button>` : `<button class="b sm g" data-a="trialEnd" data-pid="${esc(p.id)}">End it early</button>`}
+      <button class="b sm g" data-a="trialSet" data-pid="${esc(p.id)}">Edit</button></div>${histHtml}</div>`;
 }
 function stuckDlg(t) {
   const p = P(t.pid);
@@ -661,11 +791,10 @@ const STAGE_PLAN = {
     ["بوابة: أبدأ تجربة صغيرة ولا لأ، وبأي شروط", true]
   ],
   trial: [
-    ["حدد هدف التجربة ورقم النجاح (مثلا: 10 طلبات في شهر)", false],
-    ["حدد أقصى مبلغ هتصرفه على التجربة", false],
-    ["حدد تاريخ نهاية التجربة", false],
-    ["نفّذ التجربة وسجّل النتايج كل أسبوع", false],
-    ["بوابة: النتيجة: أتوسع، أعدّل، ولا أوقف", true]
+    ["جهّز كل اللي محتاجه عشان تبدأ التجربة", false],
+    ["ابدأ فعلا: أول عميل أو أول دفعة", false],
+    ["سجّل النتيجة كل أسبوع في كارت التجربة", false],
+    ["في نص المدة: راجع الأرقام، ماشي ولا محتاج تعديل؟", false]
   ],
   active: [
     ["اكتب خطة التشغيل لأول شهر", false],
@@ -714,8 +843,10 @@ function setStage(p, st) {
     }
   }
   if (p.stage !== st) p.stageAt = today();
+  if (p.stage === "trial" && st !== "trial" && p.trial) archiveTrial(p, st === "active" ? "scale" : st === "parked" ? "stop" : "moved");
   p.stage = st; save(); render();
-  if (STAGE_PLAN[st]) stagePlanDlg(p, st);
+  if (st === "trial" && !p.trial) trialDlg(p, { thenPlan: true });
+  else if (STAGE_PLAN[st]) stagePlanDlg(p, st);
   else if (inMotion(p) && !nextStep(p)) nextDlg(p);
 }
 function textDlg(title, value, onSave, opts = {}) {
@@ -779,6 +910,7 @@ function rReview() {
     const moved = S.tasks.filter(x => x.pid === p.id && weekDone(x));
     return `<div class="xcard rv" dir="${rtl(p.name)}"><div class="xh"><span class="ring c-${st} ${isLive(p) ? "dot" : ""}"></span><button class="xn" data-a="openP" data-pid="${esc(p.id)}" dir="auto">${esc(p.name)}</button><span class="stg s-${st}">${p.core ? "Core" : SN[st]}</span>
         <span class="chip ${moved.length ? "ok" : "late"}">${moved.length ? `${plural(moved.length, "task")} done this week` : "Nothing done this week"}</span></div>
+      ${trialLine(p) ? `<div class="xtr" dir="ltr"><b>Trial:</b> ${trialLine(p)}</div>` : ""}
       ${moved.length ? `<ul class="rv-done">${moved.slice(0, 5).map(x => `<li dir="auto">${esc(x.title)}</li>`).join("")}</ul>` : ""}
       ${stuck ? `<div class="xw" dir="auto">Stuck: ${esc(stuck.title)}${stuck.blockedBy ? ` — ${esc(stuck.blockedBy)}` : ""} <button class="b sm" data-a="xUnstuck" data-id="${esc(stuck.id)}">It's moving again</button></div>` : ""}
       <div class="rv-row"><span class="rv-l">Next step</span>${ns
@@ -845,6 +977,8 @@ function aiContext(pid) {
     id: p.id, name: p.name, group: G(grp(p))?.name, stage: p.core ? "core (always active)" : SN[p.stage], in_stage_since: p.stageAt || undefined, about: (p.summary || "").slice(0, 600),
     phases: p.phases.map(f => ({ name: f.name, study_notes: (f.note || "").slice(0, pid ? 2000 : 300),
       tasks: S.tasks.filter(t => t.pid === p.id && t.phase === f.id).map(t => ({ title: t.title, status: STN[t.status], due: t.due || undefined, priority: t.priority || undefined, gate: t.kind === "gate" || undefined, done_on: t.doneAt || undefined, stuck_because: t.status === "blocked" ? t.blockedBy || undefined : undefined, notes: pid && t.notes ? t.notes.slice(0, 400) : undefined })) })),
+    trial: (x => x ? { testing: x.tr.goal, success_target: x.tr.target ?? undefined, unit: x.tr.unit || undefined, result_so_far: x.got, budget_egp: x.tr.budget ?? undefined, spent_egp: x.spent, ends: x.tr.end, days_left: x.left } : undefined)(trialStats(p)),
+    past_trials: (p.trialHistory || []).length ? p.trialHistory.map(h => ({ testing: h.goal, result: h.got, target: h.target ?? undefined, spent_egp: h.spent, decision: OUTCOME[h.outcome] || h.outcome, why: h.note || undefined })) : undefined,
     contacts: Object.fromEntries(CST.map(([k, n]) => [n, S.contacts.filter(c => c.pid === p.id && c.status === k).length]).filter(x => x[1]))
   });
   return JSON.stringify({ projects: (pid ? [P(pid)] : S.projects).map(proj), fund: { goal_egp: S.fund.goal, saved_egp: S.fund.entries.reduce((s, e) => s + e.a, 0), months_logged: S.fund.entries.length }, last_reviews: S.reviews.slice(-2) });
@@ -919,6 +1053,9 @@ const actions = {
   toContacts: d => { cProj = d.pid || ""; cTab = "all"; go("contacts", null); },
   nextFor: d => nextDlg(P(d.pid)),
   stagePlan: d => { const p = P(d.pid); if (p) stagePlanDlg(p); },
+  trialSet: d => { const p = P(d.pid); if (p) trialDlg(p); },
+  trialLog: d => { const p = P(d.pid); if (p) trialLogDlg(p); },
+  trialEnd: d => { const p = P(d.pid); if (p) trialEndDlg(p); },
   xDone: d => toggleDone(T(d.id), true),
   xLater: d => { const t = T(d.id); if (!t) return; snap("postpone"); t.due = addDays(today(), +d.n); save(); render(); toast(`Moved to ${fd(t.due)}`, true); },
   xStuck: d => { const t = T(d.id); if (t) stuckDlg(t); },
