@@ -884,7 +884,7 @@ const STAGE_PLAN = {
     ["اكتب الفكرة في سطرين: مين العميل، وإيه المشكلة اللي بتحلها", false],
     ["اسأل شخص واحد شغال في المجال ده عن رأيه", false],
     ["قدّر بشكل مبدئي: محتاجة فلوس قد إيه، وهتجيب قد إيه", false],
-    ["قرار: أدرسها بجد ولا أركنها", true]
+    ["بوابة: أدرسها بجد ولا أركنها", true]
   ],
   paper: [
     ["اعرف السوق: مين هيشتري، ومنين، وبكام", false],
@@ -907,8 +907,51 @@ const STAGE_PLAN = {
     ["حدد ميعاد مراجعة شهرية للأرقام", false]
   ]
 };
+// User templates: S.settings.stagePlans[groupId or "*"][stage] = [[title, gate], ...].
+// A group's own plan wins over the plan for all groups, which wins over the
+// suggested one.
+const PLAN_STAGES = ["idea", "paper", "trial", "active"];
+const isGateLine = l => /^(gate\s*:|بوابة)/i.test(l.trim());
+function planSource(g, st) {
+  const sp = S.settings?.stagePlans || {};
+  if (g !== "*" && sp[g]?.[st]) return { plan: sp[g][st], from: "group" };
+  if (sp["*"]?.[st]) return { plan: sp["*"][st], from: "all" };
+  return { plan: STAGE_PLAN[st] || [], from: "suggested" };
+}
+const planFor = (p, st) => planSource(grp(p), st).plan;
+function planEditorDlg(g = "*", st = "paper") {
+  const src = planSource(g, st), text = src.plan.map(([t, gate]) => gate && !isGateLine(t) ? "بوابة: " + t : t).join("\n");
+  const own = g === "*" ? src.from === "all" : src.from === "group";
+  const fromText = { group: "your plan for this group", all: g === "*" ? "your plan" : "your plan for all groups", suggested: "the suggested steps" }[src.from];
+  dlg(`<h3>Stage plans</h3>
+    <p class="small muted">The steps suggested when a project enters a stage. One step per line. A line that starts with "بوابة" or "Gate:" becomes a decision gate.</p>
+    <div class="fields" style="grid-template-columns:1fr 2fr"><div><label for="pe-g">For</label><select id="pe-g"><option value="*">All groups</option>${(S.groups || []).map(x => `<option value="${esc(x.id)}" ${x.id === g ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+      <div><label>Stage</label><div class="stages" id="pe-st">${PLAN_STAGES.map(k => `<button data-st="${k}" aria-pressed="${k === st}">${SN[k]}</button>`).join("")}</div></div></div>
+    <textarea id="pe-t" dir="auto" style="min-height:220px;margin-top:10px">${esc(text)}</textarea>
+    <p class="small muted">Showing ${esc(fromText)}.</p>
+    <div class="row"><button class="pill" id="pe-ok">Save</button>${own ? `<button class="b g" id="pe-reset">Use the ${g !== "*" && planSource("*", st).from === "all" ? "plan for all groups" : "suggested steps"} again</button>` : ""}<button class="b g" data-a="closeDlg">Close</button></div>`);
+  const store = () => {
+    const lines = $("pe-t").value.split("\n").map(l => l.trim()).filter(Boolean);
+    if ($("pe-t").value === text) return false;
+    const sp = { ...(S.settings?.stagePlans || {}) };
+    sp[g] = { ...(sp[g] || {}), [st]: lines.map(l => [l, isGateLine(l)]) };
+    S.settings = { ...(S.settings || {}), stagePlans: sp }; save();
+    return true;
+  };
+  const go2 = (g2, st2) => { const changed = store(); planEditorDlg(g2, st2); if (changed) toast("Plan saved"); };
+  $("pe-g").onchange = e => go2(e.target.value, st);
+  for (const b of $("pe-st").querySelectorAll("button")) b.onclick = () => go2(g, b.dataset.st);
+  $("pe-ok").onclick = () => { store(); closeDlg(); toast(`Plan for ${SN[st]} saved`); };
+  if ($("pe-reset")) $("pe-reset").onclick = () => {
+    const sp = { ...(S.settings?.stagePlans || {}) }, mine = { ...(sp[g] || {}) };
+    delete mine[st]; sp[g] = mine;
+    S.settings = { ...(S.settings || {}), stagePlans: sp }; save(); planEditorDlg(g, st);
+  };
+}
 function stagePlanDlg(p, st = p.stage) {
-  const plan = STAGE_PLAN[st]; if (!plan) return;
+  const plan = planFor(p, st);
+  if (!STAGE_PLAN[st]) return;
+  if (!plan.length) { if (inMotion(p) && !nextStep(p)) nextDlg(p); return; }
   const have = new Set(S.tasks.filter(t => t.pid === p.id && t.status !== "done").map(t => t.title.trim()));
   const hint = { paper: /دراس|study/i, trial: /تجرب|trial/i, active: /تنفيذ|تشغيل|خطوات|active|steps/i, idea: /فكر|دراس|idea/i }[st];
   const target = p.phases.find(f => hint && hint.test(f.name)) || p.phases[p.phases.length - 1];
@@ -918,6 +961,7 @@ function stagePlanDlg(p, st = p.stage) {
       <label class="pl"><input type="checkbox" data-pi="x"><input class="pl-t" data-pt="x" dir="auto" placeholder="Another step of your own"></label></div>
     <div class="fields" style="grid-template-columns:1fr 1fr"><div><label for="pl-ph">Add to step</label><select id="pl-ph">${p.phases.map(f => `<option value="${esc(f.id)}" ${f.id === target.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></div>
       <div><label for="pl-d">Date of the first step</label><input id="pl-d" type="date" value="${addDays(today(), 2)}"></div></div>
+    <p class="small"><button class="lnk" data-a="planEdit" data-g="${esc(grp(p))}" data-st="${st}">Edit these suggestions</button></p>
     <div class="row"><button class="pill" id="pl-ok">Add the steps</button><button class="b g" data-a="askProject" data-pid="${esc(p.id)}">${I("i-spark")}Ask Claude instead</button><button class="b g" id="pl-skip">Skip</button></div>`);
   const box = $("dlg");
   box.querySelector('[data-pt="x"]').oninput = e => { box.querySelector('[data-pi="x"]').checked = !!e.target.value.trim(); };
@@ -995,6 +1039,9 @@ function settingsDlg() {
     <label class="pl"><input type="checkbox" id="r-login">Open Projects Tracker when I log in to my Mac</label>
     <p class="small muted">A notification lists today's steps, overdue work, trials that ended and follow-ups; clicking it opens Today. The app has to be running: closing the window keeps it running, quitting with ⌘Q stops the reminder.</p>
     <div class="row"><button class="b" id="r-test">Send a test reminder now</button><span class="small muted" id="r-msg"></span></div>
+    <label style="margin-top:22px">Stage plans</label>
+    <p class="small muted">The steps suggested when a project enters Idea, Study, Small trial or Active, for all projects or one group.</p>
+    <div class="row"><button class="b" data-a="planEdit" data-g="*" data-st="paper">Edit stage plans</button></div>
     <label style="margin-top:22px">Your data</label>
     <p class="small muted">Saved in a file on this Mac, with a daily backup next to it. Starting data: ${esc(S.importedAt || "")}.</p>
     <div class="row"><button class="b" data-a="reveal">Show data file</button><button class="b g" data-a="closeDlg">Close</button></div>`);
@@ -1243,6 +1290,7 @@ const actions = {
   toContacts: d => { cProj = d.pid || ""; cTab = "all"; go("contacts", null); },
   nextFor: d => nextDlg(P(d.pid)),
   stagePlan: d => { const p = P(d.pid); if (p) stagePlanDlg(p); },
+  planEdit: d => planEditorDlg(d.g || "*", d.st || "paper"),
   trialSet: d => { const p = P(d.pid); if (p) trialDlg(p); },
   spendLog: d => { const p = P(d.pid); if (p) spendDlg(p); },
   spendEst: d => { const p = P(d.pid); if (p) estimateDlg(p); },
