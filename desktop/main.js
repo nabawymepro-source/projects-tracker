@@ -61,6 +61,11 @@ function registerIpc() {
   /* ---------- data file ---------- */
   ipcMain.handle("store:load", () => loadAtBoot());
   ipcMain.handle("store:save", (_e, json) => saveIfAllowed(json));
+  // The window calls this synchronously while closing; it must always answer.
+  ipcMain.on("store:save-sync", (e, json) => {
+    try { saveIfAllowed(json); e.returnValue = { ok: true }; }
+    catch (err) { e.returnValue = { ok: false, error: String((err && err.message) || err) }; }
+  });
   ipcMain.handle("store:start-fresh", () => startFresh());
   ipcMain.handle("store:reveal", () => revealDataFolder());
   ipcMain.handle("open:url", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });

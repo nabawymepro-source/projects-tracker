@@ -95,3 +95,44 @@ test("the snapshot is a copy, not a live reference", () => {
   state.list.push(2);
   assert.deepEqual(u.restore(), { list: [1] });
 });
+
+// R2.1: edits waiting for their pause can be applied at once.
+const { createDeferredEdits } = require("../app/core.js");
+function fakeTimers() {
+  let id = 0; const live = new Map();
+  return { set: (fn, ms) => { live.set(++id, fn); return id; }, clear: i => live.delete(i), fire: () => { const fns = [...live.values()]; live.clear(); fns.forEach(f => f()); }, count: () => live.size };
+}
+
+test("a waiting edit applies after its pause, then runs its refresh", () => {
+  const tm = fakeTimers(); const d = createDeferredEdits(tm.set, tm.clear); const log = [];
+  d.defer("t-notes:t1", () => log.push("apply"), 400, () => log.push("refresh"));
+  assert.deepEqual(log, []);
+  tm.fire();
+  assert.deepEqual(log, ["apply", "refresh"]);
+  assert.equal(d.size(), 0);
+});
+
+test("typing again replaces the waiting edit for the same field and record", () => {
+  const tm = fakeTimers(); const d = createDeferredEdits(tm.set, tm.clear); const log = [];
+  d.defer("t-notes:t1", () => log.push("a"), 400);
+  d.defer("t-notes:t1", () => log.push("ab"), 400);
+  d.defer("t-notes:t2", () => log.push("other record"), 400);
+  assert.equal(tm.count(), 2);
+  tm.fire();
+  assert.deepEqual(log.sort(), ["ab", "other record"]);
+});
+
+test("flush applies every waiting edit now, once, and refreshes only when asked", () => {
+  const tm = fakeTimers(); const d = createDeferredEdits(tm.set, tm.clear); const log = [];
+  d.defer("a", () => log.push("A"), 400, () => log.push("rA"));
+  d.defer("b", () => log.push("B"), 400);
+  assert.equal(d.flush(), 2);
+  assert.deepEqual(log, ["A", "B"]);
+  assert.equal(tm.count(), 0, "timers cancelled");
+  tm.fire();
+  assert.deepEqual(log, ["A", "B"], "nothing applied twice");
+  d.defer("a", () => log.push("A2"), 400, () => log.push("rA2"));
+  d.flush({ refresh: true });
+  assert.deepEqual(log.slice(2), ["A2", "rA2"]);
+  assert.equal(d.flush(), 0);
+});

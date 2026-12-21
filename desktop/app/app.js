@@ -32,18 +32,46 @@ const MAX = 2;
 
 /* ================= state ================= */
 let S = null, fileOn = false, wt;
+let dirty = false; // changes not yet handed to the main process
 function save() {
   if (undoSlot.noteChange()) hideUndoToast(); // a newer change: the older one can no longer be undone
   if (!window.store) { try { localStorage.setItem("pt-v2", JSON.stringify(S)); } catch {} return; }
   if (!fileOn) return;
+  dirty = true;
   clearTimeout(wt);
-  wt = setTimeout(() => window.store.save(JSON.stringify(S, null, 1)).catch(e => toast("Couldn't save: " + e.message)), 250);
+  wt = setTimeout(writeNow, 250);
 }
+function writeNow() {
+  clearTimeout(wt); wt = null;
+  if (!dirty || !fileOn || !window.store) return;
+  dirty = false;
+  window.store.save(JSON.stringify(S, null, 1)).catch(e => { dirty = true; toast("Couldn't save: " + e.message); });
+}
+// Fields wait ~0.4 s before applying what was typed (see createDeferredEdits).
+const edits = PTCore.createDeferredEdits();
+// When the window closes: commit the focused field, apply waiting edits and
+// write synchronously, so closing right after typing loses nothing.
+function saveBeforeClose() {
+  if (!S || !fileOn || !window.store) return;
+  const el = document.activeElement;
+  if (el && el !== document.body && typeof el.blur === "function") el.blur(); // fires "change" on edited inputs
+  edits.flush();
+  if (!dirty) return;
+  clearTimeout(wt); wt = null;
+  const r = window.store.saveNow ? window.store.saveNow(JSON.stringify(S, null, 1)) : null;
+  if (r && r.ok) dirty = false;
+}
+addEventListener("beforeunload", saveBeforeClose);
+addEventListener("pagehide", saveBeforeClose);
+// Switching to another app: apply waiting edits and write now.
+addEventListener("blur", () => { if (S) { edits.flush({ refresh: true }); writeNow(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden && S) { edits.flush({ refresh: true }); writeNow(); } });
 // Undo reverts only the most recent modification. snap() runs right before
 // an undoable change (done/undone, deletions); any later save empties it.
 const undoSlot = PTCore.createUndoSlot();
-function snap(what) { undoSlot.take(S, what); }
+function snap(what) { edits.flush(); undoSlot.take(S, what); }
 function undo() {
+  edits.flush(); // a waiting edit is newer than the undoable change, so it empties the slot
   const prev = undoSlot.restore(); if (!prev) return;
   S = prev; save(); render(); closeDrawer(); hideToast();
 }
@@ -303,9 +331,8 @@ function dProject(p) {
   if ($("dk-st")) $("dk-st").onchange = e => setStage(p, e.target.value);
   const addIt = () => { const v = $("dk-in").value.trim(); if (!v) return; const f = nsT ? nsT.phase : p.phases[p.phases.length - 1].id; S.tasks.push(newTask(p.id, f, v)); save(); render(); $("dk-in").focus(); toast("Task added"); };
   $("dk-go").onclick = addIt; $("dk-in").onkeydown = e => { if (e.key === "Enter") addIt(); };
-  let a1, a2;
-  $("p-name").oninput = e => { autosize(e.target); clearTimeout(a1); a1 = setTimeout(() => { const v = e.target.value.trim(); if (v) { p.name = v; save(); rList(); rSide(); } }, 400); };
-  $("p-sum").oninput = e => { autosize(e.target); clearTimeout(a2); a2 = setTimeout(() => { p.summary = e.target.value; save(); }, 400); };
+  $("p-name").oninput = e => { autosize(e.target); const v = e.target.value.trim(); edits.defer("p-name:" + p.id, () => { if (v) { p.name = v; save(); } }, 400, () => { rList(); rSide(); }); };
+  $("p-sum").oninput = e => { autosize(e.target); const v = e.target.value; edits.defer("p-sum:" + p.id, () => { p.summary = v; save(); }, 400); };
 }
 function taskRow(t) {
   const d = dueInfo(t.due), chips = [];
@@ -377,9 +404,8 @@ function dTask(t) {
       ${t.status === "done" ? `<button class="pill" data-a="reopenT" data-id="${esc(t.id)}">Reopen</button>` : `<button class="pill" data-a="doneT" data-id="${esc(t.id)}">Mark as Done</button>`}</div>
     <div class="reply"><span class="ib">${I("i-plus")}</span><input id="dk-in" dir="auto" placeholder="Add a note to this task"><button class="ib send" id="dk-go" title="Add note">${I("i-up")}</button></div>`;
   const upd = (k, v) => { t[k] = v; save(); render(); };
-  let a1, a2;
-  $("t-title").oninput = e => { autosize(e.target); clearTimeout(a1); a1 = setTimeout(() => { const v = e.target.value.trim(); if (v) { t.title = v; save(); rList(); } }, 400); };
-  $("t-notes").oninput = e => { autosize(e.target); clearTimeout(a2); a2 = setTimeout(() => { t.notes = e.target.value; save(); }, 400); };
+  $("t-title").oninput = e => { autosize(e.target); const v = e.target.value.trim(); edits.defer("t-title:" + t.id, () => { if (v) { t.title = v; save(); } }, 400, () => rList()); };
+  $("t-notes").oninput = e => { autosize(e.target); const v = e.target.value; edits.defer("t-notes:" + t.id, () => { t.notes = v; save(); }, 400); };
   $("t-due").onchange = e => upd("due", e.target.value);
   $("t-pri").onchange = e => upd("priority", e.target.value);
   $("t-kind").onchange = e => upd("kind", e.target.value);
@@ -430,9 +456,8 @@ function dContact(c) {
       <button class="pill" data-a="fu3" data-id="${esc(c.id)}">Follow up in 3 days</button></div>
     <div class="reply"><span class="ib">${I("i-plus")}</span><input id="dk-in" dir="auto" placeholder="Log a call or add a note"><button class="ib send" id="dk-go" title="Add note">${I("i-up")}</button></div>`;
   const upd = (k, v, rr = true) => { c[k] = v; save(); if (rr) render(); };
-  let a1, a2;
-  $("c-name").oninput = e => { autosize(e.target); clearTimeout(a1); a1 = setTimeout(() => { if (e.target.value.trim()) { c.name = e.target.value.trim(); save(); rList(); } }, 400); };
-  $("c-notes").oninput = e => { autosize(e.target); clearTimeout(a2); a2 = setTimeout(() => upd("notes", e.target.value, false), 400); };
+  $("c-name").oninput = e => { autosize(e.target); const v = e.target.value.trim(); edits.defer("c-name:" + c.id, () => { if (v) { c.name = v; save(); } }, 400, () => rList()); };
+  $("c-notes").oninput = e => { autosize(e.target); const v = e.target.value; edits.defer("c-notes:" + c.id, () => upd("notes", v, false), 400); };
   $("c-fu").onchange = e => upd("follow", e.target.value);
   for (const [id, k] of [["c-ph", "phone"], ["c-k", "kind"], ["c-a", "area"], ["c-ad", "address"]]) $(id).onchange = e => upd(k, e.target.value.trim());
   $("c-p").onchange = e => upd("pid", e.target.value);
@@ -509,9 +534,8 @@ function openDrawer(id) {
   dr.hidden = false;
   autosize($("d-title")); autosize($("d-notes"));
   const upd = (k, v) => { t[k] = v; save(); render(); openDrawer(t.id); };
-  let a1, a2;
-  $("d-title").oninput = e => { autosize(e.target); clearTimeout(a1); a1 = setTimeout(() => { if (e.target.value.trim()) { t.title = e.target.value.trim(); save(); render(); } }, 500); };
-  $("d-notes").oninput = e => { autosize(e.target); clearTimeout(a2); a2 = setTimeout(() => { t.notes = e.target.value; save(); }, 400); };
+  $("d-title").oninput = e => { autosize(e.target); const v = e.target.value.trim(); edits.defer("d-title:" + t.id, () => { if (v) { t.title = v; save(); } }, 500, () => render()); };
+  $("d-notes").oninput = e => { autosize(e.target); const v = e.target.value; edits.defer("d-notes:" + t.id, () => { t.notes = v; save(); }, 400); };
   $("d-st").onchange = e => { if (e.target.value === "done") { closeDrawer(); toggleDone(t, true); } else { t.doneAt = ""; upd("status", e.target.value); } };
   $("d-due").onchange = e => upd("due", e.target.value);
   $("d-pri").onchange = e => upd("priority", e.target.value);

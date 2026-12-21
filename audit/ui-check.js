@@ -195,6 +195,46 @@ const scenarios = {
     const p = b.data().projects.find(x => x.name === "Third one");
     rec("U10", limitShown && p && p.stage === "idea", "limit dialog shown; the project is saved as Idea", { saved: !!p, stage: p && p.stage });
     await b.ctx.close();
+  },
+  async "U11 closing right after typing keeps the text"() {
+    const b = await boot("U11", { "data.json": JSON.stringify(good()) });
+    await b.page.click('.it[data-sel="tA1"]'); await b.page.waitForTimeout(300);
+    await b.page.fill("#t-notes", "TYPED_JUST_BEFORE_CLOSE");
+    // What the window does when it is closed: run beforeunload. Checked at once, before any timer.
+    const sent = await b.page.evaluate(() => { window.dispatchEvent(new Event("beforeunload")); return window.__syncSent.map(([ch, json]) => [ch, json.includes("TYPED_JUST_BEFORE_CLOSE")]); });
+    await b.page.waitForTimeout(200);
+    rec("U11", sent.length === 1 && sent[0][0] === "store:save-sync" && sent[0][1] && b.file("data.json").includes("TYPED_JUST_BEFORE_CLOSE"),
+      "beforeunload sends one synchronous save containing the text; it reaches data.json", { sent });
+    await b.ctx.close();
+  },
+  async "U12 a field that saves on change is committed on close"() {
+    const b = await boot("U12", { "data.json": JSON.stringify(good()) });
+    await b.page.click('#nav button[data-v="contacts"]'); await b.page.waitForTimeout(300);
+    await b.page.click('.it[data-sel="c1"]'); await b.page.waitForTimeout(300);
+    await b.page.click("#c-ph"); await b.page.keyboard.type("0100 000 0000"); // still focused, no change event yet
+    await b.page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
+    await b.page.waitForTimeout(300);
+    rec("U12", b.data().contacts.find(c => c.id === "c1").phone === "0100 000 0000", "phone typed without leaving the field is saved on close");
+    await b.ctx.close();
+  },
+  async "U13 switching to another app saves at once"() {
+    const b = await boot("U13", { "data.json": JSON.stringify(good()) });
+    await b.page.click('.it[data-sel="tA1"]'); await b.page.waitForTimeout(300);
+    await b.page.fill("#t-title", "Renamed on blur");
+    await b.page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await b.page.waitForTimeout(120); // well under the old 650 ms
+    const title = b.data().tasks.find(t => t.id === "tA1").title;
+    const listShows = (await b.page.textContent("#lp-body")).includes("Renamed on blur");
+    rec("U13", title === "Renamed on blur" && listShows, "window blur writes within ~0.1 s and refreshes the list", { title });
+    await b.ctx.close();
+  },
+  async "U14 closing with nothing pending writes nothing"() {
+    const text = JSON.stringify(good(), null, 1);
+    const b = await boot("U14", { "data.json": text });
+    const sent = await b.page.evaluate(() => { window.dispatchEvent(new Event("beforeunload")); return window.__syncSent.length; });
+    await b.page.waitForTimeout(200);
+    rec("U14", sent === 0 && b.file("data.json") === text, "no pending change: no write, file byte-identical");
+    await b.ctx.close();
   }
 };
 

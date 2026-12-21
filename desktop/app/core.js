@@ -57,5 +57,30 @@
     };
   }
 
-  return { CURRENT_VERSION, classifyData, createUndoSlot };
+  // Edits typed into a field are applied after a short pause, so a save is not
+  // sent on every key. Each field+record has one waiting edit at most.
+  // flush() applies every waiting edit at once: before an undo snapshot,
+  // before undo, and when the window loses focus or closes. A waiting edit's
+  // `after` (a UI refresh) runs when its pause ends, and on flush only if
+  // asked, so a flush inside a click never redraws the page under the pointer.
+  function createDeferredEdits(setT = setTimeout, clearT = clearTimeout) {
+    const waiting = new Map();
+    return {
+      defer(key, apply, ms, after) {
+        const old = waiting.get(key);
+        if (old) clearT(old.timer);
+        waiting.set(key, { apply, after, timer: setT(() => { waiting.delete(key); apply(); if (after) after(); }, ms) });
+      },
+      flush({ refresh = false } = {}) {
+        const list = [...waiting.values()];
+        waiting.clear();
+        for (const e of list) { clearT(e.timer); e.apply(); }
+        if (refresh) for (const e of list) if (e.after) e.after();
+        return list.length;
+      },
+      size: () => waiting.size
+    };
+  }
+
+  return { CURRENT_VERSION, classifyData, createUndoSlot, createDeferredEdits };
 });
