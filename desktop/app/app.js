@@ -316,7 +316,7 @@ const newTask = (pid, phase, title, due = "") => ({ id: uid(), pid, phase, title
 function dProject(p) {
   const ts = S.tasks.filter(t => t.pid === p.id), dn = ts.filter(t => t.status === "done").length;
   const cs = S.contacts.filter(c => c.pid === p.id), ns = nextStep(p), st = stg(p), nsT = ns || firstOpen(p);
-  navBar(`${view === "projects" ? `<button class="b g" data-a="backOv" style="margin-right:auto">${I("i-left")}All projects</button>` : ""}<button class="b g" data-a="askProject" data-pid="${p.id}">${I("i-spark")}Ask Claude</button><button class="ib" data-a="pmenu" data-pid="${p.id}" title="More">${I("i-more")}</button>`);
+  navBar(`${view === "projects" ? `<button class="b g" data-a="backOv" style="margin-right:auto">${I("i-left")}All projects</button>` : ""}${STAGE_PLAN[p.stage] && !p.core ? `<button class="b g" data-a="stagePlan" data-pid="${p.id}">${I("i-plus")}Plan this stage</button>` : ""}<button class="b g" data-a="askProject" data-pid="${p.id}">${I("i-spark")}Ask Claude</button><button class="ib" data-a="pmenu" data-pid="${p.id}" title="More">${I("i-more")}</button>`);
   const phases = p.phases.map(f => {
     const fts = ts.filter(t => t.phase === f.id), fdn = fts.filter(t => t.status === "done").length;
     return { f, fts, fdn, state: fts.length && fdn === fts.length ? "done" : (nsT && fts.some(t => t.id === nsT.id)) || (fts.length && fdn) ? "open" : "todo" };
@@ -431,7 +431,7 @@ function dOverview() {
   const attCard = ({ p, idle, open }) => {
     const why = !open ? "Nothing planned" : `${SN[p.stage]} for ${plural(idle, "day")}`;
     return `<div class="xcard att" dir="${rtl(p.name)}">${head(p)}<span class="chip gate">${esc(why)}</span></div>
-      <div class="xa"><button class="b sm" data-a="nextFor" data-pid="${esc(p.id)}">Plan a step</button><button class="b sm" data-a="xAdvance" data-pid="${esc(p.id)}">Move to ${SN[NEXT[p.stage]]}</button><button class="b sm g" data-a="xPark" data-pid="${esc(p.id)}">Park it</button></div></div>`;
+      <div class="xa"><button class="b sm" data-a="stagePlan" data-pid="${esc(p.id)}">Plan this stage</button><button class="b sm" data-a="xAdvance" data-pid="${esc(p.id)}">Move to ${SN[NEXT[p.stage]]}</button><button class="b sm g" data-a="xPark" data-pid="${esc(p.id)}">Park it</button></div></div>`;
   };
   setBar(`<button class="b g" data-a="askWeek">${I("i-spark")}Plan my week with Claude</button>`);
   $("main").innerHTML = `<div class="doc-h"><h1>${esc(fdl(t))}</h1><p class="desc">${L.late.length ? `${plural(L.late.length, "task")} overdue. ` : ""}${L.now.length + L.week.length ? `${plural(L.now.length + L.week.length, "task")} due in the next 7 days.` : "Nothing due this week."}</p></div>
@@ -642,6 +642,65 @@ function nextDlg(p, finished) {
     save(); closeDlg(); render();
   };
 }
+// Suggested steps for each stage, so every project gets a concrete plan the
+// moment it enters a stage. The user picks, edits and adds; nothing is added
+// without clicking. [title, isGate]
+const STAGE_PLAN = {
+  idea: [
+    ["اكتب الفكرة في سطرين: مين العميل، وإيه المشكلة اللي بتحلها", false],
+    ["اسأل شخص واحد شغال في المجال ده عن رأيه", false],
+    ["قدّر بشكل مبدئي: محتاجة فلوس قد إيه، وهتجيب قد إيه", false],
+    ["قرار: أدرسها بجد ولا أركنها", true]
+  ],
+  paper: [
+    ["اعرف السوق: مين هيشتري، ومنين، وبكام", false],
+    ["احسب تكلفة البداية بالتفصيل", false],
+    ["احسب المصاريف الشهرية والصافي المتوقع", false],
+    ["اسأل 3 ناس عملوا نفس المشروع عن تجربتهم", false],
+    ["حدد أكبر 3 مخاطر وإزاي تقللها", false],
+    ["بوابة: أبدأ تجربة صغيرة ولا لأ، وبأي شروط", true]
+  ],
+  trial: [
+    ["حدد هدف التجربة ورقم النجاح (مثلا: 10 طلبات في شهر)", false],
+    ["حدد أقصى مبلغ هتصرفه على التجربة", false],
+    ["حدد تاريخ نهاية التجربة", false],
+    ["نفّذ التجربة وسجّل النتايج كل أسبوع", false],
+    ["بوابة: النتيجة: أتوسع، أعدّل، ولا أوقف", true]
+  ],
+  active: [
+    ["اكتب خطة التشغيل لأول شهر", false],
+    ["ثبّت الموردين والعملاء الأساسيين", false],
+    ["حدد رقم شهري تتابعه (مبيعات أو صافي)", false],
+    ["حدد ميعاد مراجعة شهرية للأرقام", false]
+  ]
+};
+function stagePlanDlg(p, st = p.stage) {
+  const plan = STAGE_PLAN[st]; if (!plan) return;
+  const have = new Set(S.tasks.filter(t => t.pid === p.id && t.status !== "done").map(t => t.title.trim()));
+  const hint = { paper: /دراس|study/i, trial: /تجرب|trial/i, active: /تنفيذ|تشغيل|خطوات|active|steps/i, idea: /فكر|دراس|idea/i }[st];
+  const target = p.phases.find(f => hint && hint.test(f.name)) || p.phases[p.phases.length - 1];
+  dlg(`<h3>Plan for ${SN[st]}</h3><p class="muted">${N(p.name)}</p>
+    <p class="small muted">Pick the steps that fit this project and edit them as you like. The first one gets a date and becomes the next step.</p>
+    <div class="plan">${plan.map(([title, gate], i) => `<label class="pl"><input type="checkbox" data-pi="${i}" ${have.has(title) ? "disabled" : "checked"}><input class="pl-t" data-pt="${i}" dir="auto" value="${esc(title)}" ${have.has(title) ? "disabled" : ""}>${gate ? `<span class="chip gate">Gate</span>` : ""}${have.has(title) ? `<span class="small muted">already there</span>` : ""}</label>`).join("")}
+      <label class="pl"><input type="checkbox" data-pi="x"><input class="pl-t" data-pt="x" dir="auto" placeholder="Another step of your own"></label></div>
+    <div class="fields" style="grid-template-columns:1fr 1fr"><div><label for="pl-ph">Add to step</label><select id="pl-ph">${p.phases.map(f => `<option value="${esc(f.id)}" ${f.id === target.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></div>
+      <div><label for="pl-d">Date of the first step</label><input id="pl-d" type="date" value="${addDays(today(), 2)}"></div></div>
+    <div class="row"><button class="pill" id="pl-ok">Add the steps</button><button class="b g" data-a="askProject" data-pid="${esc(p.id)}">${I("i-spark")}Ask Claude instead</button><button class="b g" id="pl-skip">Skip</button></div>`);
+  const box = $("dlg");
+  box.querySelector('[data-pt="x"]').oninput = e => { box.querySelector('[data-pi="x"]').checked = !!e.target.value.trim(); };
+  $("pl-skip").onclick = () => { closeDlg(); if (inMotion(p) && !nextStep(p)) nextDlg(p); };
+  $("pl-ok").onclick = () => {
+    const picked = [...box.querySelectorAll("[data-pi]")].filter(c => c.checked && !c.disabled).map(c => {
+      const k = c.dataset.pi, title = box.querySelector(`[data-pt="${k}"]`).value.trim();
+      return title ? { title, gate: k !== "x" && plan[+k][1] } : null;
+    }).filter(Boolean);
+    if (!picked.length) { closeDlg(); return; }
+    const phase = $("pl-ph").value, first = $("pl-d").value;
+    picked.forEach((x, i) => { const t = newTask(p.id, phase, x.title, i === 0 && !x.gate ? first : ""); if (x.gate) t.kind = "gate"; S.tasks.push(t); });
+    save(); closeDlg(); render(); toast(`${plural(picked.length, "step")} added to ${p.name}`);
+    if (inMotion(p) && !nextStep(p)) nextDlg(p);
+  };
+}
 function setStage(p, st) {
   if (st === "active" && p.stage !== "active" && !p.core) {
     const a = actives();
@@ -656,7 +715,8 @@ function setStage(p, st) {
   }
   if (p.stage !== st) p.stageAt = today();
   p.stage = st; save(); render();
-  if ((st === "active" || st === "trial") && !nextStep(p)) nextDlg(p);
+  if (STAGE_PLAN[st]) stagePlanDlg(p, st);
+  else if (inMotion(p) && !nextStep(p)) nextDlg(p);
 }
 function textDlg(title, value, onSave, opts = {}) {
   dlg(`<h3>${esc(title)}</h3>${opts.area ? `<textarea id="x-v" dir="auto" style="min-height:300px;margin-top:10px">${esc(value)}</textarea>` : `<input id="x-v" dir="auto" value="${esc(value)}" style="margin-top:10px">`}
@@ -675,7 +735,7 @@ function projectDlg() {
   $("np-ok").onclick = () => {
     const n = $("np-n").value.trim(); if (!n) return;
     const id = uid(), p = { id, name: n, stage: "idea", stageAt: today(), core: false, group: $("np-g").value, summary: $("np-s").value.trim(), phases: [{ id: id + "-0", name: "الدراسة", note: "" }, { id: id + "-1", name: "الخطوات", note: "" }] };
-    S.projects.push(p); save(); closeDlg(); pTab = "all"; if (pMode !== "list") { lastOverview = pMode; pMode = "list"; } openProject(id); if (st !== "idea") setStage(p, st);
+    S.projects.push(p); save(); closeDlg(); pTab = "all"; if (pMode !== "list") { lastOverview = pMode; pMode = "list"; } openProject(id); if (st !== "idea") setStage(p, st); else stagePlanDlg(p, "idea");
   };
 }
 function newTaskDlg() {
@@ -858,6 +918,7 @@ const actions = {
   toContact: d => { cProj = ""; cTab = "all"; go("contacts", d.id); },
   toContacts: d => { cProj = d.pid || ""; cTab = "all"; go("contacts", null); },
   nextFor: d => nextDlg(P(d.pid)),
+  stagePlan: d => { const p = P(d.pid); if (p) stagePlanDlg(p); },
   xDone: d => toggleDone(T(d.id), true),
   xLater: d => { const t = T(d.id); if (!t) return; snap("postpone"); t.due = addDays(today(), +d.n); save(); render(); toast(`Moved to ${fd(t.due)}`, true); },
   xStuck: d => { const t = T(d.id); if (t) stuckDlg(t); },

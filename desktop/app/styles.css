@@ -356,3 +356,11 @@ details.past p{margin:6px 0;white-space:pre-wrap;font-size:14px}
 .rv-note{width:100%;margin-top:10px}
 .rv .xw{margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 ul.rv-past{margin:8px 0 0;padding-inline-start:18px;font-size:13.5px;display:grid;gap:4px}
+
+/* Stage plan dialog */
+.plan{display:grid;gap:6px;margin:12px 0 4px}
+.pl{display:flex;align-items:center;gap:8px;margin:0;font-weight:400}
+.pl input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--clay-bg)}
+.pl .pl-t{flex:1;width:auto;font-size:14px}
+.pl .pl-t:disabled{color:var(--mute);background:var(--soft)}
+.dlg:has(.plan){width:min(640px,100%)}
