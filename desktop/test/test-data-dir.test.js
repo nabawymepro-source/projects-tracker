@@ -86,6 +86,7 @@ test("with a valid test folder, userData is switched before anything is register
   const firstOther = m.calls.findIndex(c => c[0] === "handle" || c[0] === "whenReady" || c[0] === "BrowserWindow");
   assert.ok(setPathAt < firstOther, "setPath happens before any IPC handler, ready hook or window");
   assert.ok(m.log.some(([k, line]) => k === "log" && line.includes("TEST MODE") && line.includes(fs.realpathSync(testDir))), "the test folder is printed at startup");
+  assert.equal((await m.invoke("store:load")).status, "first-run");
   await m.invoke("store:save", sample);
   await m.invoke("store:save", sample);
   await m.invoke("key:set", "sk-test-SYNTHETIC");

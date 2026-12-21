@@ -18,16 +18,16 @@ test("registers the IPC channels the preload uses", t => {
 test("save writes data.json in the data folder and load returns its text", async t => {
   const dir = makeSandbox(t, "roundtrip");
   const m = loadMain(t, { userData: dir });
+  assert.equal((await m.invoke("store:load")).status, "first-run");
   await m.invoke("store:save", sample("A"));
   assert.equal(fs.readFileSync(path.join(dir, "data.json"), "utf8"), sample("A"));
-  const loaded = await m.invoke("store:load");
-  const text = typeof loaded === "string" ? loaded : loaded.text;
-  assert.equal(text, sample("A"));
+  assert.deepEqual(await m.invoke("store:load"), { status: "ready", text: sample("A") });
 });
 
 test("the first save of a day backs up the previous file; later saves that day do not replace the backup", async t => {
   const dir = makeSandbox(t, "backup");
   const m = loadMain(t, { userData: dir });
+  await m.invoke("store:load");
   await m.invoke("store:save", sample("first"));
   assert.ok(!fs.existsSync(path.join(dir, "backups")) || fs.readdirSync(path.join(dir, "backups")).length === 0, "no backup before there is a previous file");
   await m.invoke("store:save", sample("second"));
@@ -43,7 +43,9 @@ test("existing backups are never modified or deleted by saving", async t => {
   const dir = makeSandbox(t, "oldbackups");
   fs.mkdirSync(path.join(dir, "backups"));
   fs.writeFileSync(path.join(dir, "backups", "data-2020-01-01.json"), "OLD BACKUP BYTES");
+  fs.writeFileSync(path.join(dir, "data.json"), sample("w"));
   const m = loadMain(t, { userData: dir });
+  assert.equal((await m.invoke("store:load")).status, "ready");
   await m.invoke("store:save", sample("x"));
   await m.invoke("store:save", sample("y"));
   assert.equal(fs.readFileSync(path.join(dir, "backups", "data-2020-01-01.json"), "utf8"), "OLD BACKUP BYTES");

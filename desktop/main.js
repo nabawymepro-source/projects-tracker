@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage } = require("electron");
 const path = require("path");
+const fs = require("fs");
 const Anthropic = require("@anthropic-ai/sdk");
 const storage = require("./storage");
 const { TEST_DIR_ENV, resolveTestDataDir } = require("./paths");
@@ -28,11 +29,40 @@ function chooseDataFolder() {
   }
 }
 
+/* ---------- data file ---------- */
+// Saving stays off until a load finds readable data, or a true first launch.
+// If the file could not be opened safely it stays off, so nothing can
+// overwrite it, until the user fixes it and restarts.
+let saveAllowed = false, bootProblem = null;
+
+function loadAtBoot() {
+  const r = storage.loadForBoot(dir());
+  saveAllowed = r.status === "ready" || r.status === "first-run";
+  bootProblem = r.status === "blocked" ? r.problem : null;
+  return r;
+}
+function saveIfAllowed(json) {
+  if (!saveAllowed) throw new Error("Saving is turned off because the data file could not be opened safely.");
+  return storage.saveData(dir(), json);
+}
+// Only when data.json is missing (not damaged) may the user choose to start
+// with sample data; nothing existing is overwritten by that.
+function startFresh() {
+  if (saveAllowed || !bootProblem || bootProblem.kind !== "missing" || fs.existsSync(storage.files(dir()).data)) return false;
+  saveAllowed = true; bootProblem = null;
+  return true;
+}
+function revealDataFolder() {
+  const f = storage.files(dir());
+  if (fs.existsSync(f.data)) shell.showItemInFolder(f.data); else shell.openPath(f.dir);
+}
+
 function registerIpc() {
   /* ---------- data file ---------- */
-  ipcMain.handle("store:load", () => storage.loadData(dir()));
-  ipcMain.handle("store:save", (_e, json) => storage.saveData(dir(), json));
-  ipcMain.handle("store:reveal", () => shell.showItemInFolder(storage.files(dir()).data));
+  ipcMain.handle("store:load", () => loadAtBoot());
+  ipcMain.handle("store:save", (_e, json) => saveIfAllowed(json));
+  ipcMain.handle("store:start-fresh", () => startFresh());
+  ipcMain.handle("store:reveal", () => revealDataFolder());
   ipcMain.handle("open:url", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
   ipcMain.handle("app:info", () => ({ testMode }));
 

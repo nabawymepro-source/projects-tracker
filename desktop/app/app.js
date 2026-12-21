@@ -32,38 +32,6 @@ const MAX = 2;
 
 /* ================= state ================= */
 let S = null, fileOn = false, wt;
-function migrate(old) {
-  const s = JSON.parse(JSON.stringify(window.SEED));
-  if (!old) return s;
-  if (Array.isArray(old.reviews)) s.reviews = old.reviews;
-  if (old.fund && Array.isArray(old.fund.entries)) s.fund.entries = old.fund.entries;
-  if (old.reviewDraft) s.reviewDraft = old.reviewDraft;
-  const pm = id => (s.projMap || {})[id] || id;
-  if (old.v === 2) {
-    const fmap = s.phaseMap || {};
-    for (const op of old.projects || []) {
-      const p = s.projects.find(x => x.id === pm(op.id));
-      if (p) { if (!p.core && op.id !== "sheep") p.stage = op.stage; if (op.summary && !["sheep", "agri"].includes(op.id)) p.summary = op.summary;
-        for (const f of op.phases || []) if (!fmap[f.id] && !p.phases.some(x => x.id === f.id)) p.phases.push(f);
-        for (const f of op.phases || []) { const nf = p.phases.find(x => x.id === (fmap[f.id] || f.id)); if (nf && f.note && !nf.note) nf.note = f.note; } }
-      else s.projects.push({ ...op, group: "personal" });
-    }
-    for (const ot of old.tasks || []) {
-      const t = s.tasks.find(x => x.id === ot.id);
-      if (t) { for (const k of ["title", "status", "priority", "due", "notes", "kind", "doneAt"]) t[k] = ot[k]; continue; }
-      const ph = fmap[ot.phase] || ot.phase, pid = s.projects.find(p => p.phases.some(f => f.id === ph))?.id;
-      if (pid) s.tasks.push({ ...ot, pid, phase: ph });
-    }
-    for (const oc of old.contacts || []) {
-      const c = s.contacts.find(x => x.id === oc.id);
-      if (c) Object.assign(c, oc, { pid: c.pid }); else s.contacts.push({ ...oc, pid: pm(oc.pid) });
-    }
-  } else if (Array.isArray(old.projects)) for (const op of old.projects) {
-    const p = s.projects.find(x => x.name.startsWith(String(op.name).slice(0, 8)));
-    if (p && op.stage && !p.core) p.stage = op.stage;
-  }
-  return s;
-}
 function save() {
   if (!window.store) { try { localStorage.setItem("pt-v2", JSON.stringify(S)); } catch {} return; }
   if (!fileOn) return;
@@ -499,12 +467,14 @@ function toggleDone(t, done) {
   }
 }
 document.addEventListener("click", e => {
+  if (!S) return;
   const ck = e.target.closest("[data-ck]");
   if (ck) { e.stopPropagation(); toggleDone(T(ck.dataset.ck), ck.checked); return; }
   const tr = e.target.closest("[data-t]"); if (tr && !e.target.closest("button,input,select,a")) { openDrawer(tr.dataset.t); return; }
   const a = e.target.closest("[data-a]"); if (a) { actions[a.dataset.a]?.(a.dataset, a); }
 });
 document.addEventListener("keydown", e => {
+  if (!S) return;
   const inp = e.target.closest?.("[data-add]");
   if (inp && e.key === "Enter" && inp.value.trim()) {
     const [pid, f] = inp.dataset.add.split("|");
@@ -794,6 +764,7 @@ function toast(msg, canUndo) {
 }
 function hideToast() { $("toast").hidden = true; }
 addEventListener("keydown", e => {
+  if (!S) return;
   const typing = e.target.closest?.("input,textarea,select");
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && undoSnap && !typing) { e.preventDefault(); undo(); }
@@ -801,20 +772,92 @@ addEventListener("keydown", e => {
   if (!typing && $("ov").hidden && LIST.includes(view) && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); step(e.key === "ArrowDown" ? 1 : -1); }
 });
 
-/* ================= boot ================= */
-(async () => {
-  let raw = null;
-  if (window.store) {
-    if (window.store.mac) document.body.classList.add("desk");
-    try { raw = await window.store.load(); } catch (e) { $("store").textContent = "Couldn't open the data file: " + e.message; }
-  } else { try { raw = localStorage.getItem("pt-v2"); } catch {} }
-  let d = null; try { d = raw ? JSON.parse(raw) : null; } catch {}
-  S = d && d.v === 3 ? d : migrate(d);
-  fileOn = !!window.store;
-  if (!d || d.v !== 3) save();
-  const info = window.store?.info ? await window.store.info().catch(() => null) : null;
+/* ================= recovery ================= */
+// Shown instead of the app when data.json cannot be opened safely. Nothing is
+// saved while it is shown; main.js refuses saves as well.
+const PROBLEM = {
+  missing: () => "The data file (data.json) is missing, but the data folder still has backups or other copies of your data. The app did not create a new file, so nothing was overwritten.",
+  "read-error": p => `The data file exists but could not be read (${p.code || "unknown error"}).`,
+  empty: () => "The data file is empty. This can happen after a crash, a power cut or a full disk.",
+  "invalid-json": p => `The data file is damaged: it is not valid JSON${p.position != null ? `, near character ${num(p.position)}` : ""}.`,
+  "not-object": () => "The data file does not contain project data.",
+  "newer-version": p => `The data file was written by a newer version of Projects Tracker (format ${p.version}). This version can only open format 3.`,
+  "older-version": p => `The data file uses an older format (${p.version}). Automatic conversion is turned off to protect your data.`,
+  "unknown-version": () => "The data file has no format version this app recognises.",
+  "bad-structure": p => `The data file is missing parts the app needs: ${(p.missing || []).join(", ")}.`,
+  "ipc-error": () => "The app could not ask for the data file."
+};
+function showRecovery(r, info) {
+  const p = (r && r.problem) || { kind: "ipc-error" }, backups = (r && r.backups) || [], kept = r && r.preserved;
+  const newest = backups.find(b => b.valid);
+  const kb = n => n == null ? "size unknown" : num(Math.max(1, Math.round(n / 1024))) + " KB";
+  $("app").hidden = true;
+  const el = $("recovery");
+  el.innerHTML = `<div class="rec-card" role="alertdialog" aria-modal="true" aria-labelledby="rec-t" aria-describedby="rec-d">
+    ${info && info.testMode ? `<p class="rec-test">TEST DATA folder</p>` : ""}
+    <h1 id="rec-t">Your data could not be opened safely</h1>
+    <p id="rec-d">${esc((PROBLEM[p.kind] || PROBLEM["ipc-error"])(p))}</p>
+    <p class="rec-ok">Nothing has been changed or overwritten. Saving stays off until this is fixed.</p>
+    ${kept && kept.name ? `<p>An extra copy of the file, exactly as it was found, is kept next to it as <code>${esc(kept.name)}</code>.</p>`
+      : kept && kept.error ? `<p class="warn">The app could not make an extra copy of the file (${esc(kept.error)}). The file itself has still not been changed.</p>` : ""}
+    <h2>Backups in the data folder</h2>
+    ${backups.length ? `<ul class="rec-list">${backups.map(b => `<li><code>${esc(b.name)}</code><span>${esc(kb(b.bytes))}</span><span class="${b.valid ? "c-green" : "c-late"}">${b.valid ? "looks valid" : "cannot be opened"}</span></li>`).join("")}</ul>` : `<p class="muted">No backups found.</p>`}
+    <h2>How to restore a backup</h2>
+    <ol class="rec-steps">
+      <li>Click <b>Show data folder</b>, then quit Projects Tracker with ⌘Q.</li>
+      <li>In the data folder, move <code>data.json</code> (if it is there) to your Desktop. Do not delete it.</li>
+      <li>Open the <code>backups</code> folder and copy ${newest ? `<code>${esc(newest.name)}</code>, the newest backup that looks valid,` : "the newest backup that looks valid"} into the data folder.</li>
+      <li>Rename the copy to <code>data.json</code>, then open Projects Tracker again.</li>
+    </ol>
+    <div class="row"><button class="pill" data-r="reveal">Show data folder</button>${p.kind === "missing" ? `<button class="b g" data-r="fresh">Start with sample data instead…</button>` : ""}</div>
+    <div id="rec-confirm"></div></div>`;
+  el.hidden = false;
+  el.onclick = async e => {
+    const b = e.target.closest("[data-r]"); if (!b) return;
+    if (b.dataset.r === "reveal") return window.store?.reveal();
+    if (b.dataset.r === "fresh") {
+      $("rec-confirm").innerHTML = `<div class="warnbox">This creates a new data file with sample projects. Your backups stay where they are. <div class="row"><button class="pill" data-r="fresh-yes">Create sample data</button><button class="b g" data-r="fresh-no">Cancel</button></div></div>`;
+    }
+    if (b.dataset.r === "fresh-no") $("rec-confirm").innerHTML = "";
+    if (b.dataset.r === "fresh-yes") {
+      const ok = await window.store.startFresh().catch(() => false);
+      if (!ok) { $("rec-confirm").innerHTML = `<div class="warn">A data file appeared in the meantime, so nothing was created. Quit and open the app again.</div>`; return; }
+      S = JSON.parse(JSON.stringify(window.SEED)); fileOn = true; save();
+      el.hidden = true; $("app").hidden = false; setStoreLabel(info); render();
+    }
+  };
+  setTimeout(() => el.querySelector("button")?.focus(), 30);
+}
+function setStoreLabel(info) {
   if (info && info.testMode) { document.body.classList.add("testdata"); $("store").innerHTML = "TEST DATA<br>Not your real data"; }
   else $("store").innerHTML = window.store ? "Projects Tracker<br>Saved on this Mac" : "Preview<br>Saved in this browser";
+}
+
+/* ================= boot ================= */
+// Seed data is written only on a true first launch (no data.json and no
+// earlier copies). Any other problem shows the recovery screen.
+(async () => {
+  const clone = o => JSON.parse(JSON.stringify(o));
+  if (!window.store) { // opened as a plain web page: sample data kept in this browser only
+    let raw = null; try { raw = localStorage.getItem("pt-v2"); } catch {}
+    const c = PTCore.classifyData(raw);
+    S = c.ok ? c.data : clone(window.SEED);
+    setStoreLabel(null); render(); return;
+  }
+  if (window.store.mac) document.body.classList.add("desk");
+  const info = window.store.info ? await window.store.info().catch(() => null) : null;
+  let r;
+  try { r = await window.store.load(); } catch { r = null; }
+  if (r && r.status === "ready") {
+    const c = PTCore.classifyData(r.text);
+    if (!c.ok) return showRecovery({ problem: c, backups: [] }, info);
+    S = c.data;
+  } else if (r && r.status === "first-run") {
+    S = clone(window.SEED);
+    fileOn = true; save();
+  } else return showRecovery(r, info);
+  fileOn = true;
+  setStoreLabel(info);
   render();
 })();
 }

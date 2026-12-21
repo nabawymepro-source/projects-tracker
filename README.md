@@ -11,6 +11,17 @@ A small Mac desktop app for managing personal projects step by step, from idea t
 
 Your data is stored in one JSON file on your Mac (`~/Library/Application Support/Projects Tracker/data.json`), with a daily backup next to it. The API key is stored encrypted with the macOS keychain. `desktop/app/seed.js` is only sample data for the first launch.
 
+## If the app cannot open your data
+
+When `data.json` is empty, damaged, unreadable, from another format version, or missing while backups exist, the app does **not** replace it with sample data. It shows a recovery screen, keeps an exact extra copy of the file (`data.unreadable-<time>.json`), and turns saving off. To restore a backup:
+
+1. Click **Show data folder** on that screen, then quit the app with ⌘Q.
+2. Move `data.json` (if it is there) to your Desktop. Do not delete it.
+3. Open `backups/` and copy the newest backup the screen marked "looks valid" into the data folder.
+4. Rename the copy to `data.json` and open the app again.
+
+Sample data is written automatically only on a true first launch: no `data.json` and no backups or other copies. If `data.json` is missing but backups exist, the screen also offers **Start with sample data instead**, which asks first and leaves the backups alone.
+
 ## Protect your data in Git
 
 This repository is public. After cloning, turn on the pre-commit guard once:

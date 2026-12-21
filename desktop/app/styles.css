@@ -209,7 +209,7 @@ h2 .n{font-weight:400}
 .drawer .x{position:absolute;top:12px;right:14px}
 .desk .drawer .x{top:34px}
 .ov{position:fixed;inset:0;background:#0005;display:grid;place-items:center;padding:16px;z-index:20}
-.ov[hidden],.drawer[hidden],.toast[hidden],.dock[hidden],.lp-q[hidden]{display:none}
+.ov[hidden],.drawer[hidden],.toast[hidden],.dock[hidden],.lp-q[hidden],.app[hidden],.recovery[hidden]{display:none}
 .dlg{background:var(--main);border:1px solid var(--line);border-radius:16px;padding:20px 22px;width:min(520px,100%);max-height:88vh;overflow:auto;box-shadow:0 12px 40px #0003}
 .dlg h3{font-size:17px;margin:0}
 .dlg p{margin:8px 0}
@@ -316,3 +316,17 @@ details.past p{margin:6px 0;white-space:pre-wrap;font-size:14px}
 .nolist .bar .tl{margin-right:auto}
 .nolist main{padding:12px 32px 60px}
 .bc[dir=rtl] .bc-f{direction:rtl}
+
+/* recovery screen (shown instead of the app when data.json cannot be opened safely) */
+.recovery{position:fixed;inset:0;overflow:auto;background:var(--main);padding:56px 24px;z-index:40;-webkit-app-region:drag}
+.rec-card{max-width:640px;margin:0 auto;-webkit-app-region:no-drag;font-size:15px;line-height:1.6}
+.rec-card h1{font-size:24px;margin:0 0 10px}
+.rec-card h2{font-size:15px;margin:22px 0 6px;color:var(--mute)}
+.rec-card code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px}
+.rec-ok{color:var(--green);font-weight:600}
+.rec-test{color:var(--late);font-weight:700;margin:0 0 8px}
+.rec-list{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.rec-list li{display:flex;gap:12px;align-items:center;padding:8px 12px;border-top:1px solid var(--line)}
+.rec-list li:first-child{border-top:0}
+.rec-list li code{margin-right:auto}
+.rec-steps{padding-left:22px}.rec-steps li{margin:4px 0}

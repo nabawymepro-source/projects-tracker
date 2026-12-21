@@ -32,7 +32,8 @@ function loadMain(t, { userData, writeRoot = userData, env = {}, encryption = tr
   const state = {
     calls, handlers: {}, listeners: {}, appEvents: {}, windows: [], opened: [], revealed: [],
     userData, exitCode: null, quit: false, encryption,
-    invoke: (ch, ...args) => state.handlers[ch]({ sender: {}, senderFrame: { url: state.windows[0]?.loadedUrl || "" } }, ...args),
+    // Like ipcRenderer.invoke: a handler that throws becomes a rejected promise.
+    invoke: async (ch, ...args) => state.handlers[ch]({ sender: {}, senderFrame: { url: state.windows[0]?.loadedUrl || "" } }, ...args),
     sendSync: (ch, ...args) => { const e = { returnValue: undefined, sender: {} }; state.listeners[ch](e, ...args); return e.returnValue; }
   };
   let readyResolve;
@@ -107,6 +108,7 @@ function loadMain(t, { userData, writeRoot = userData, env = {}, encryption = tr
     for (const [k, v] of Object.entries(savedEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
   state.ready = readyPromise;
+  state.restoreWrites = restoreWrites;
   return state;
 }
 
