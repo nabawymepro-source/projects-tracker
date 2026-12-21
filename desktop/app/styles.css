@@ -345,3 +345,14 @@ details.past p{margin:6px 0;white-space:pre-wrap;font-size:14px}
 .xa{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .pill.sm{padding:5px 12px;font-size:13px;border-radius:9px;display:inline-flex;align-items:center;gap:5px}
 .pill.sm svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2}
+
+/* Weekly review: project by project */
+.rv .chip.ok{background:light-dark(#e6f3e8,#1f3324);color:var(--green)}
+.rv-done{margin:8px 0 0;padding-inline-start:20px;font-size:14px;color:var(--mute)}
+.rv-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.rv-l{font-size:12.5px;color:var(--mute);min-width:64px}
+.rv-t{font-size:15.5px;flex:1;min-width:160px}
+.rv-in{flex:1;min-width:180px}
+.rv-note{width:100%;margin-top:10px}
+.rv .xw{margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+ul.rv-past{margin:8px 0 0;padding-inline-start:18px;font-size:13.5px;display:grid;gap:4px}

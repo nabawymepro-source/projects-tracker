@@ -707,11 +707,31 @@ const fullBar = (title, sub, extra = "") => setBar(`<div class="tl"><div><h1>${t
 function rReview() {
   const t = today(), last = S.reviews[S.reviews.length - 1];
   fullBar("Weekly review", fdl(t) + (last ? ` · last review ${plural(days(last.date, t), "day")} ago` : " · first review"), `<button class="b g" data-a="askReview">${I("i-spark")}Ask Claude to review my week</button>`);
-  const done = S.tasks.filter(x => x.status === "done" && x.doneAt && days(x.doneAt, t) <= 7);
+  const weekDone = x => x.status === "done" && x.doneAt && days(x.doneAt, t) <= 7;
+  const done = S.tasks.filter(weekDone);
   const late = openT().filter(x => x.due && x.due < t && notParked(x.pid));
-  const up = S.projects.filter(isLive).map(p => [p, nextStep(p)]);
-  const draft = S.reviewDraft || {};
-  $("main").innerHTML = `<div class="two-col"><div>
+  const moving = S.projects.filter(inMotion);
+  const draft = S.reviewDraft || {}, notes = draft.projects || {};
+  const rtl = s => /[\u0600-\u06FF]/.test(s) ? "rtl" : "ltr";
+  // One card per project being executed: what moved, its next step, and a line about where it stands.
+  const card = p => {
+    const st = stg(p), ns = nextStep(p), stuck = S.tasks.find(x => x.pid === p.id && x.status === "blocked");
+    const moved = S.tasks.filter(x => x.pid === p.id && weekDone(x));
+    return `<div class="xcard rv" dir="${rtl(p.name)}"><div class="xh"><span class="ring c-${st} ${isLive(p) ? "dot" : ""}"></span><button class="xn" data-a="openP" data-pid="${esc(p.id)}" dir="auto">${esc(p.name)}</button><span class="stg s-${st}">${p.core ? "Core" : SN[st]}</span>
+        <span class="chip ${moved.length ? "ok" : "late"}">${moved.length ? `${plural(moved.length, "task")} done this week` : "Nothing done this week"}</span></div>
+      ${moved.length ? `<ul class="rv-done">${moved.slice(0, 5).map(x => `<li dir="auto">${esc(x.title)}</li>`).join("")}</ul>` : ""}
+      ${stuck ? `<div class="xw" dir="auto">Stuck: ${esc(stuck.title)}${stuck.blockedBy ? ` — ${esc(stuck.blockedBy)}` : ""} <button class="b sm" data-a="xUnstuck" data-id="${esc(stuck.id)}">It's moving again</button></div>` : ""}
+      <div class="rv-row"><span class="rv-l">Next step</span>${ns
+        ? `<span class="rv-t" dir="auto">${esc(ns.title)}</span><input type="date" data-rvdue="${esc(ns.id)}" value="${esc(ns.due)}" aria-label="Date of the next step"><button class="b sm" data-a="xDone" data-id="${esc(ns.id)}">Done</button>`
+        : `<input class="rv-in" data-rvnew="${esc(p.id)}" dir="auto" placeholder="One small, clear step"><input type="date" data-rvnewd="${esc(p.id)}" value="${addDays(t, 3)}" aria-label="Date"><button class="pill sm" data-rvadd="${esc(p.id)}">Add</button>`}</div>
+      <input class="rv-note" data-rvnote="${esc(p.id)}" dir="auto" placeholder="Where is it now? One line for this week" value="${esc(notes[p.id] || "")}"></div>`;
+  };
+  const lt = t => `<bdi dir="ltr">${esc(t)}</bdi>`;
+  const snapLine = x => `<li dir="auto"><b>${N(x.name)}</b>${x.note ? `: ${N(x.note)}` : ""}
+    <div class="small muted">${lt(plural(x.done, "task") + " done")} · ${x.next ? `${lt("next:")} ${N(x.next)}${x.due ? " " + lt("(" + fd(x.due) + ")") : ""}` : lt("no next step")}</div></li>`;
+  $("main").innerHTML = `<section style="margin-top:0"><h2>Project by project <span class="n">${num(moving.length)}</span></h2>
+      <div class="xlist">${moving.map(card).join("") || `<p class="muted">No project is active or in a small trial.</p>`}</div></section>
+    <section><div class="two-col"><div>
       <label class="q" for="rv-did" style="margin-top:0">What did I do?</label><textarea id="rv-did" dir="auto">${esc(draft.did || "")}</textarea>
       <label class="q" for="rv-stuck">Where did I get stuck?</label><textarea id="rv-stuck" dir="auto">${esc(draft.stuck || "")}</textarea>
       <label class="q" for="rv-next">What's the next step?</label><textarea id="rv-next" dir="auto">${esc(draft.next || "")}</textarea>
@@ -720,14 +740,22 @@ function rReview() {
       <h2>Done in the last 7 days <span class="n">${num(done.length)}</span></h2>
       <ul class="plain">${done.map(x => `<li dir="auto"><b>${esc(P(x.pid)?.name)}:</b> ${esc(x.title)}</li>`).join("") || `<li class="muted">No tasks marked done</li>`}</ul>
       ${late.length ? `<h2 style="margin-top:18px">Overdue <span class="n">${num(late.length)}</span></h2><ul class="plain">${late.slice(0, 8).map(x => `<li dir="auto"><b>${esc(P(x.pid)?.name)}:</b> ${esc(x.title)}</li>`).join("")}</ul>` : ""}
-      <h2 style="margin-top:18px">Next steps of active projects</h2>
-      <ul class="plain">${up.map(([p, n]) => `<li dir="auto"><b>${esc(p.name)}:</b> ${n ? `${esc(n.title)} <span class="muted">· ${esc(fd(n.due))}</span>` : `<span class="muted">none set</span>`}</li>`).join("")}</ul>
-      <section><h2>Past reviews</h2>${S.reviews.slice().reverse().map(r => `<details class="past"><summary>${esc(fdl(r.date))}</summary><p dir="auto"><b>What I did:</b> ${esc(r.did)}</p><p dir="auto"><b>Stuck:</b> ${esc(r.stuck)}</p><p dir="auto"><b>Next:</b> ${esc(r.next)}</p></details>`).join("") || `<p class="muted small">None yet</p>`}</section>
-    </div></div>`;
-  for (const k of ["did", "stuck", "next"]) $("rv-" + k).oninput = e => { S.reviewDraft = { ...(S.reviewDraft || {}), [k]: e.target.value }; save(); };
+      <section><h2>Past reviews</h2>${S.reviews.slice().reverse().map(r => `<details class="past"><summary>${esc(fdl(r.date))}</summary><p dir="auto"><b>What I did:</b> ${esc(r.did)}</p><p dir="auto"><b>Stuck:</b> ${esc(r.stuck)}</p><p dir="auto"><b>Next:</b> ${esc(r.next)}</p>${(r.projects || []).length ? `<ul class="rv-past">${r.projects.map(snapLine).join("")}</ul>` : ""}</details>`).join("") || `<p class="muted small">None yet</p>`}</section>
+    </div></div></section>`;
+  const setDraft = (k, v) => { S.reviewDraft = { ...(S.reviewDraft || {}), [k]: v }; save(); };
+  for (const k of ["did", "stuck", "next"]) $("rv-" + k).oninput = e => setDraft(k, e.target.value);
+  for (const el of document.querySelectorAll("[data-rvnote]")) el.oninput = e => setDraft("projects", { ...((S.reviewDraft || {}).projects || {}), [el.dataset.rvnote]: e.target.value });
+  for (const el of document.querySelectorAll("[data-rvdue]")) el.onchange = e => { const x = T(el.dataset.rvdue); if (x && e.target.value) { x.due = e.target.value; save(); render(); } };
+  for (const b of document.querySelectorAll("[data-rvadd]")) b.onclick = () => {
+    const p = P(b.dataset.rvadd), title = document.querySelector(`[data-rvnew="${CSS.escape(p.id)}"]`).value.trim(), due = document.querySelector(`[data-rvnewd="${CSS.escape(p.id)}"]`).value;
+    if (!title || !due) return toast("Write the step and give it a date");
+    S.tasks.push(newTask(p.id, (firstOpen(p) && firstOpen(p).phase) || p.phases[p.phases.length - 1].id, title, due)); save(); render();
+  };
   $("rv-save").onclick = () => {
-    const r = { date: t, did: $("rv-did").value.trim(), stuck: $("rv-stuck").value.trim(), next: $("rv-next").value.trim() };
-    if (!r.did && !r.stuck && !r.next) return;
+    const d = S.reviewDraft || {}, pn = d.projects || {};
+    const projects = moving.map(p => { const ns = nextStep(p); return { pid: p.id, name: p.name, stage: stg(p), note: (pn[p.id] || "").trim(), done: S.tasks.filter(x => x.pid === p.id && weekDone(x)).length, next: ns ? ns.title : "", due: ns ? ns.due : "" }; });
+    const r = { date: t, did: $("rv-did").value.trim(), stuck: $("rv-stuck").value.trim(), next: $("rv-next").value.trim(), projects };
+    if (!r.did && !r.stuck && !r.next && !projects.some(x => x.note)) return toast("Write at least one line first");
     const i = S.reviews.findIndex(x => x.date === r.date); if (i >= 0) S.reviews[i] = r; else S.reviews.push(r);
     S.reviewDraft = {}; save(); render(); toast("Review saved");
   };
@@ -862,7 +890,7 @@ const actions = {
   preset: d => { const x = PRESETS.find(y => y[0] === d.k); ai.q = x[2]; if (["next", "gate"].includes(d.k) && !ai.pid) { const a = S.projects.find(p => p.stage === "active" && !p.core); if (a) ai.pid = a.id; } render(); $("ai-q")?.focus(); },
   addSug: d => addSug(+d.i), addAllSug: () => ai.res.tasks.forEach((_, i) => addSug(i)),
   askWeek: () => { ai.pid = ""; askAI(PRESETS[0][2]); },
-  askReview: () => { ai.pid = ""; askAI(PRESETS[4][2] + "\n\nمسودة مراجعتي:\n" + ["did", "stuck", "next"].map(k => (S.reviewDraft || {})[k] || "").join("\n")); },
+  askReview: () => { const d = S.reviewDraft || {}, pn = d.projects || {}; ai.pid = ""; askAI(PRESETS[4][2] + "\n\nمسودة مراجعتي:\n" + ["did", "stuck", "next"].map(k => d[k] || "").join("\n") + S.projects.filter(p => pn[p.id]).map(p => `\n${p.name}: ${pn[p.id]}`).join("")); },
   askProject: d => { ai.pid = d.pid; ai.q = PRESETS[1][2]; ai.res = null; ai.err = ""; go("assistant"); }
 };
 $("reveal").onclick = () => window.store?.reveal();
