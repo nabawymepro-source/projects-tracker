@@ -323,7 +323,8 @@ details.past p{margin:6px 0;white-space:pre-wrap;font-size:14px}
 .rec-list{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .rec-list li{display:flex;gap:12px;align-items:center;padding:8px 12px;border-top:1px solid var(--line)}
 .rec-list li:first-child{border-top:0}
-.rec-list li code{margin-right:auto}
+.rec-list li .bk-n{margin-right:auto}.rec-list li .bk-n code{margin-left:6px;font-size:12px}
+.rec-hand{margin-top:18px}.rec-hand summary{cursor:pointer;color:var(--mute);font-weight:600}
 .rec-steps{padding-left:22px}.rec-steps li{margin:4px 0}
 
 /* Today: execution plan */
@@ -420,3 +421,4 @@ details.trh{margin-top:10px;font-size:13.5px}details.trh summary{cursor:pointer;
 /* Confirmations */
 .pill.danger{background:var(--late);color:#fff}
 .cf-prev{padding:10px 14px;font-size:13.5px;white-space:pre-wrap;max-height:160px;overflow:auto}
+#rec-confirm .warnbox,#rec-confirm .warn{margin-top:14px}

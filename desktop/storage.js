@@ -147,6 +147,29 @@ function saveData(dir, json) {
   return true;
 }
 
+/* ---------- restore a backup ---------- */
+// Replaces data.json with one of the copies listBackups shows (data.prev.json
+// or backups/data-YYYY-MM-DD.json), only if that copy is complete v3 data.
+// The current data.json, readable or not, is first copied to
+// data.before-restore-<time>.json, so a restore can itself be undone by hand.
+// The backup itself is only read, never changed.
+const RESTORABLE = /^(data\.prev\.json|backups\/data-\d{4}-\d{2}-\d{2}\.json)$/;
+function restoreBackup(dir, rel) {
+  if (typeof rel !== "string" || !RESTORABLE.test(rel)) throw new Error("That is not one of the app's backups.");
+  const f = files(dir);
+  const text = fs.readFileSync(path.join(dir, ...rel.split("/")), "utf8");
+  const c = classifyData(text);
+  if (!c.ok) throw new Error(`That backup cannot be used: it is not complete data (${c.kind}).`);
+  let keptAs = null;
+  if (fs.existsSync(f.data)) {
+    keptAs = `data.before-restore-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    fs.copyFileSync(f.data, path.join(dir, keptAs), fs.constants.COPYFILE_EXCL);
+    try { fs.chmodSync(path.join(dir, keptAs), 0o600); } catch {}
+  }
+  writeDurable(dir, f.data, text);
+  return { restored: rel, keptAs };
+}
+
 /* ---------- old API key ---------- */
 // Earlier versions kept an encrypted Anthropic API key in key.bin. The
 // assistant is gone, so the file (and any temp file of it) is deleted.
@@ -156,4 +179,4 @@ function removeOldKey(dir) {
   for (const n of names) if (n === "key.bin" || /^key\.bin\..*\.tmp$|^key\.bin\.tmp$/.test(n)) { try { fs.rmSync(path.join(dir, n), { force: true }); } catch {} }
 }
 
-module.exports = { files, writeDurable, loadForBoot, listBackups, preserveUnreadable, saveData, removeOldKey };
+module.exports = { files, writeDurable, loadForBoot, listBackups, preserveUnreadable, saveData, restoreBackup, removeOldKey };

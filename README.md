@@ -16,11 +16,17 @@ Your data is stored in one JSON file on your Mac (`~/Library/Application Support
 
 ## If the app cannot open your data
 
-When `data.json` is empty, damaged, unreadable, from another format version, or missing while backups exist, the app does **not** replace it with sample data. It shows a recovery screen, keeps an exact extra copy of the file (`data.unreadable-<time>.json`), and turns saving off. To restore a backup:
+When `data.json` is empty, damaged, unreadable, from another format version, or missing while backups exist, the app does **not** replace it with sample data. It shows a recovery screen, keeps an exact extra copy of the file (`data.unreadable-<time>.json`), and turns saving off.
+
+The screen lists the copies it found. Next to each one that can be opened there is a **Restore…** button: it asks first, then puts that copy in place of `data.json` and opens the app. The file that was there is kept as `data.before-restore-<time>.json`, and the backup itself is only read. The same list is in **Settings → Restore from a backup…**, for when the app opens fine but you want an earlier version back.
+
+A daily backup (`backups/data-YYYY-MM-DD.json`) holds your data as it was before that day's first change; `data.prev.json` is the version before the last save.
+
+To restore by hand instead (the screen shows these steps under **Or restore a backup by hand**):
 
 1. Click **Show data folder** on that screen, then quit the app with ⌘Q.
 2. Move `data.json` (if it is there) to your Desktop. Do not delete it.
-3. Open `backups/` and copy the newest backup the screen marked "looks valid" into the data folder.
+3. Open `backups/` and copy the newest backup that can be opened into the data folder.
 4. Rename the copy to `data.json` and open the app again.
 
 Sample data is written automatically only on a true first launch: no `data.json` and no backups or other copies. If `data.json` is missing but backups exist, the screen also offers **Start with sample data instead**, which asks first and leaves the backups alone.

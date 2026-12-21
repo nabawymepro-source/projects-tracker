@@ -1067,7 +1067,7 @@ function settingsDlg() {
     <div class="row"><button class="b" data-a="planEdit" data-g="*" data-st="paper">Edit stage plans</button></div>
     <label style="margin-top:22px">Your data</label>
     <p class="small muted">Saved in a file on this Mac, with a daily backup next to it. Starting data: ${esc(S.importedAt || "")}.</p>
-    <div class="row"><button class="b" data-a="reveal">Show data file</button><button class="b g" data-a="closeDlg">Close</button></div>`);
+    <div class="row"><button class="b" data-a="reveal">Show data file</button>${window.store?.backups ? `<button class="b" data-a="restoreList">Restore from a backup…</button>` : ""}<button class="b g" data-a="closeDlg">Close</button></div>`);
   const setReminder = () => { S.settings = { ...(S.settings || {}), reminder: { on: $("r-on").checked, time: $("r-t").value || "08:00" } }; save(); };
   $("r-on").onchange = setReminder; $("r-t").onchange = setReminder;
   if (window.store?.loginItem) window.store.loginItem().then(on => { if ($("r-login")) $("r-login").checked = !!on; }).catch(() => {});
@@ -1295,6 +1295,11 @@ const actions = {
   copy: (d, el) => navigator.clipboard.writeText(d.v).then(() => { el.textContent = "Copied"; setTimeout(() => el.textContent = "Copy", 1200); }),
   map: d => window.store?.open(d.v),
   reveal: () => window.store?.reveal(),
+  restoreList: async () => {
+    const list = await window.store.backups().catch(() => null);
+    if (!list) return toast("Couldn't read the backups folder.");
+    restoreDlg(list);
+  },
   wkPick: d => { const x = T(d.id); if (x) wkPickDlg(x); },
   goWeek: () => go("week"),
   todayPlan: () => go("today", null),
@@ -1335,10 +1340,43 @@ const PROBLEM = {
   "bad-structure": p => `The data file is missing parts the app needs: ${(p.missing || []).join(", ")}.`,
   "ipc-error": () => "The app could not ask for the data file."
 };
+/* ---------- restore a backup ---------- */
+const kbOf = n => n == null ? "size unknown" : num(Math.max(1, Math.round(n / 1024))) + " KB";
+function backupLabel(b) {
+  if (b.path === "data.prev.json") return "Copy from before the last save";
+  const m = /data-(\d{4}-\d{2}-\d{2})\.json$/.exec(b.path || b.name || "");
+  return m ? "Daily backup of " + pd(m[1]).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : (b.name || b.path);
+}
+const RESTORE_NOTE = "A daily backup holds your data as it was before that day's first change.";
+// Asks the main process to put the chosen copy in place of data.json (it keeps
+// the current file as data.before-restore-….json first), then reloads. Saving
+// is turned off before the reload so the page cannot write its old data over
+// the restored file.
+async function restoreAndReload(b) {
+  if (fileOn) saveBeforeClose(); // the kept copy then includes anything just typed
+  const r = await window.store.restore(b.path);
+  fileOn = false; dirty = false; clearTimeout(wt); wt = null;
+  try { sessionStorage.setItem("pt-restored", JSON.stringify({ label: backupLabel(b), keptAs: r && r.keptAs })); } catch {}
+  location.reload();
+}
+const restoreBody = b => `<p>The app will show your data as it was in <b>${esc(backupLabel(b))}</b> (${esc(kbOf(b.bytes))}). Changes made after it will not be in the app.</p>
+  <p class="small muted">Nothing is lost: the data file you have now is kept next to it as <code>data.before-restore-….json</code>. The backup itself is not changed.</p>`;
+function restoreDlg(list) {
+  dlg(`<h3>Restore from a backup</h3><p class="small muted">${RESTORE_NOTE}</p>
+    ${list.length ? `<ul class="rec-list">${list.map((b, i) => `<li><span class="bk-n">${esc(backupLabel(b))}</span><span class="small muted">${esc(kbOf(b.bytes))}</span>${b.valid
+      ? `<button class="pill sm" data-bk="${i}">Restore…</button>` : `<span class="c-late small">cannot be opened</span>`}</li>`).join("")}</ul>`
+      : `<p class="muted">No backups yet. The first one is made the first time you change something on a new day.</p>`}
+    <div class="row"><button class="b g" data-a="closeDlg">Close</button></div>`);
+  $("dlg").querySelectorAll("[data-bk]").forEach(btn => btn.onclick = () => {
+    const b = list[+btn.dataset.bk];
+    confirmDlg(`Restore this backup?`, restoreBody(b), "Restore this copy", () =>
+      restoreAndReload(b).catch(e => toast("Couldn't restore: " + (e && e.message || "unknown error"))));
+  });
+}
 function showRecovery(r, info) {
   const p = (r && r.problem) || { kind: "ipc-error" }, backups = (r && r.backups) || [], kept = r && r.preserved;
   const newest = backups.find(b => b.valid);
-  const kb = n => n == null ? "size unknown" : num(Math.max(1, Math.round(n / 1024))) + " KB";
+  const kb = kbOf;
   $("app").hidden = true;
   const el = $("recovery");
   el.innerHTML = `<div class="rec-card" role="alertdialog" aria-modal="true" aria-labelledby="rec-t" aria-describedby="rec-d">
@@ -1349,8 +1387,10 @@ function showRecovery(r, info) {
     ${kept && kept.name ? `<p>An extra copy of the file, exactly as it was found, is kept next to it as <code>${esc(kept.name)}</code>.</p>`
       : kept && kept.error ? `<p class="warn">The app could not make an extra copy of the file (${esc(kept.error)}). The file itself has still not been changed.</p>` : ""}
     <h2>Copies you can restore from</h2>
-    ${backups.length ? `<ul class="rec-list">${backups.map(b => `<li><code>${esc(b.path || b.name)}</code><span>${esc(kb(b.bytes))}</span><span class="${b.valid ? "c-green" : "c-late"}">${b.valid ? "looks valid" : "cannot be opened"}</span></li>`).join("")}</ul>` : `<p class="muted">No backups found.</p>`}
-    <h2>How to restore a backup</h2>
+    <p class="small muted">${RESTORE_NOTE}</p>
+    ${backups.length ? `<ul class="rec-list">${backups.map((b, i) => `<li><span class="bk-n">${esc(backupLabel(b))} <code>${esc(b.path || b.name)}</code></span><span>${esc(kb(b.bytes))}</span>${b.valid && window.store?.restore
+      ? `<button class="pill sm" data-r="restore" data-i="${i}">Restore…</button>` : `<span class="${b.valid ? "c-green" : "c-late"}">${b.valid ? "looks valid" : "cannot be opened"}</span>`}</li>`).join("")}</ul>` : `<p class="muted">No backups found.</p>`}
+    <details class="rec-hand"><summary>Or restore a backup by hand</summary>
     <ol class="rec-steps">
       <li>Click <b>Show data folder</b>, then quit Projects Tracker with ⌘Q.</li>
       <li>In the data folder, move <code>data.json</code> (if it is there) to your Desktop. Do not delete it.</li>
@@ -1358,7 +1398,7 @@ function showRecovery(r, info) {
         ? `Make a copy of <code>data.prev.json</code>, the newest copy that looks valid. It is in the data folder itself.`
         : `Open the <code>backups</code> folder and copy ${newest ? `<code>${esc(newest.name)}</code>, the newest backup that looks valid,` : "the newest backup that looks valid"} into the data folder.`}</li>
       <li>Rename the copy to <code>data.json</code>, then open Projects Tracker again.</li>
-    </ol>
+    </ol></details>
     <div class="row"><button class="pill" data-r="reveal">Show data folder</button>${p.kind === "missing" ? `<button class="b g" data-r="fresh">Start with sample data instead…</button>` : ""}</div>
     <div id="rec-confirm"></div></div>`;
   el.hidden = false;
@@ -1368,7 +1408,17 @@ function showRecovery(r, info) {
     if (b.dataset.r === "fresh") {
       $("rec-confirm").innerHTML = `<div class="warnbox">This creates a new data file with sample projects. Your backups stay where they are. <div class="row"><button class="pill" data-r="fresh-yes">Create sample data</button><button class="b g" data-r="fresh-no">Cancel</button></div></div>`;
     }
-    if (b.dataset.r === "fresh-no") $("rec-confirm").innerHTML = "";
+    if (b.dataset.r === "fresh-no" || b.dataset.r === "restore-no") $("rec-confirm").innerHTML = "";
+    if (b.dataset.r === "restore") {
+      const bk = backups[+b.dataset.i];
+      $("rec-confirm").innerHTML = `<div class="warnbox">${restoreBody(bk)}<div class="row"><button class="pill" data-r="restore-yes" data-i="${b.dataset.i}">Restore this copy</button><button class="b g" data-r="restore-no">Cancel</button></div></div>`;
+      $("rec-confirm").querySelector("button")?.focus();
+    }
+    if (b.dataset.r === "restore-yes") {
+      b.disabled = true;
+      try { await restoreAndReload(backups[+b.dataset.i]); }
+      catch (err) { $("rec-confirm").innerHTML = `<div class="warn">Couldn't restore: ${esc(err && err.message || "unknown error")}. Nothing was changed.</div>`; }
+    }
     if (b.dataset.r === "fresh-yes") {
       const ok = await window.store.startFresh().catch(() => false);
       if (!ok) { $("rec-confirm").innerHTML = `<div class="warn">A data file appeared in the meantime, so nothing was created. Quit and open the app again.</div>`; return; }
@@ -1410,5 +1460,7 @@ function setStoreLabel(info) {
   fileOn = true;
   setStoreLabel(info);
   render();
+  let done = null; try { done = JSON.parse(sessionStorage.getItem("pt-restored") || "null"); sessionStorage.removeItem("pt-restored"); } catch {}
+  if (done) toast(`Restored: ${done.label}.${done.keptAs ? ` The data from before is kept as ${done.keptAs}.` : ""}`);
 })();
 }

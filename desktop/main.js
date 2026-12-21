@@ -68,6 +68,12 @@ function registerIpc() {
   });
   ipcMain.handle("store:start-fresh", () => startFresh());
   ipcMain.handle("store:reveal", () => revealDataFolder());
+  ipcMain.handle("store:backups", () => storage.listBackups(dir(), 60));
+  ipcMain.handle("store:restore", (_e, rel) => {
+    const r = storage.restoreBackup(dir(), rel);
+    saveAllowed = true; bootProblem = null;
+    return r;
+  });
   ipcMain.handle("open:url", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
   ipcMain.handle("app:info", () => ({ testMode }));
 

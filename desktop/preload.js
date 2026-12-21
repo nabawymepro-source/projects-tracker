@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld("store", {
   saveNow: (json) => ipcRenderer.sendSync("store:save-sync", json),
   startFresh: () => ipcRenderer.invoke("store:start-fresh"),
   reveal: () => ipcRenderer.invoke("store:reveal"),
+  backups: () => ipcRenderer.invoke("store:backups"),
+  restore: rel => ipcRenderer.invoke("store:restore", rel),
   open: (url) => ipcRenderer.invoke("open:url", url),
   info: () => ipcRenderer.invoke("app:info"),
   reminderTest: () => ipcRenderer.invoke("reminder:test"),
