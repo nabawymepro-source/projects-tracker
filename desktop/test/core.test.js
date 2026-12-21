@@ -54,3 +54,44 @@ test("a v3 file missing parts the app needs is 'bad-structure' and names them", 
   const noGroups = valid(); delete noGroups.groups;
   assert.equal(classifyData(JSON.stringify(noGroups)).ok, true, "groups is optional, as in app.js");
 });
+
+// R1.3: undo reverts only the most recent modification.
+const { createUndoSlot } = require("../app/core.js");
+
+test("undo restores the state taken just before the change", () => {
+  const u = createUndoSlot();
+  const state = { tasks: [{ id: "t1", status: "todo" }] };
+  u.take(state, "mark done");
+  state.tasks[0].status = "done";
+  assert.equal(u.noteChange(), false, "the change's own save keeps the slot");
+  assert.equal(u.available(), true);
+  assert.equal(u.label(), "mark done");
+  assert.deepEqual(u.restore(), { tasks: [{ id: "t1", status: "todo" }] });
+  assert.equal(u.available(), false, "one undo only");
+  assert.equal(u.restore(), null);
+});
+
+test("any later modification empties the slot, so older work is never reverted", () => {
+  const u = createUndoSlot();
+  u.take({ n: 1 }, "delete");
+  u.noteChange();          // the delete's own save
+  assert.equal(u.noteChange(), true, "the next save is a newer modification");
+  assert.equal(u.available(), false);
+  assert.equal(u.restore(), null);
+  assert.equal(u.noteChange(), false, "nothing left to empty");
+});
+
+test("a new undoable change replaces the previous one", () => {
+  const u = createUndoSlot();
+  u.take({ v: "a" }, "first"); u.noteChange();
+  u.take({ v: "b" }, "second"); u.noteChange();
+  assert.deepEqual(u.restore(), { v: "b" });
+});
+
+test("the snapshot is a copy, not a live reference", () => {
+  const u = createUndoSlot();
+  const state = { list: [1] };
+  u.take(state); u.noteChange();
+  state.list.push(2);
+  assert.deepEqual(u.restore(), { list: [1] });
+});

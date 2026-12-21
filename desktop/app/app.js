@@ -33,14 +33,20 @@ const MAX = 2;
 /* ================= state ================= */
 let S = null, fileOn = false, wt;
 function save() {
+  if (undoSlot.noteChange()) hideUndoToast(); // a newer change: the older one can no longer be undone
   if (!window.store) { try { localStorage.setItem("pt-v2", JSON.stringify(S)); } catch {} return; }
   if (!fileOn) return;
   clearTimeout(wt);
   wt = setTimeout(() => window.store.save(JSON.stringify(S, null, 1)).catch(e => toast("Couldn't save: " + e.message)), 250);
 }
-let undoSnap = null;
-function snap() { undoSnap = JSON.stringify(S); }
-function undo() { if (!undoSnap) return; S = JSON.parse(undoSnap); undoSnap = null; save(); render(); closeDrawer(); hideToast(); }
+// Undo reverts only the most recent modification. snap() runs right before
+// an undoable change (done/undone, deletions); any later save empties it.
+const undoSlot = PTCore.createUndoSlot();
+function snap(what) { undoSlot.take(S, what); }
+function undo() {
+  const prev = undoSlot.restore(); if (!prev) return;
+  S = prev; save(); render(); closeDrawer(); hideToast();
+}
 
 const P = id => S.projects.find(p => p.id === id);
 const T = id => S.tasks.find(t => t.id === id);
@@ -457,7 +463,7 @@ let sq; $("q").addEventListener("input", e => { clearTimeout(sq); sq = setTimeou
 /* ================= done / next step ================= */
 function toggleDone(t, done) {
   if (!t) return;
-  snap();
+  snap(done ? "mark done" : "reopen");
   t.status = done ? "done" : "todo"; t.doneAt = done ? today() : "";
   save(); render();
   if (done) {
@@ -568,7 +574,7 @@ function projectDlg() {
   $("np-ok").onclick = () => {
     const n = $("np-n").value.trim(); if (!n) return;
     const id = uid(), p = { id, name: n, stage: "idea", core: false, group: $("np-g").value, summary: $("np-s").value.trim(), phases: [{ id: id + "-0", name: "الدراسة", note: "" }, { id: id + "-1", name: "الخطوات", note: "" }] };
-    S.projects.push(p); closeDlg(); pTab = "all"; if (pMode !== "list") { lastOverview = pMode; pMode = "list"; } openProject(id); if (st !== "idea") setStage(p, st); else save();
+    S.projects.push(p); save(); closeDlg(); pTab = "all"; if (pMode !== "list") { lastOverview = pMode; pMode = "list"; } openProject(id); if (st !== "idea") setStage(p, st);
   };
 }
 function newTaskDlg() {
@@ -759,15 +765,16 @@ $("settings").onclick = settingsDlg;
 let tt0;
 function toast(msg, canUndo) {
   const t = $("toast");
-  t.innerHTML = `<span>${N(msg)}</span>${canUndo ? `<button data-a="undo">Undo</button>` : ""}`;
+  t.innerHTML = `<span>${N(msg)}</span>${canUndo && undoSlot.available() ? `<button data-a="undo">Undo</button>` : ""}`;
   t.hidden = false; clearTimeout(tt0); tt0 = setTimeout(hideToast, 5000);
 }
 function hideToast() { $("toast").hidden = true; }
+function hideUndoToast() { if ($("toast").querySelector('[data-a="undo"]')) hideToast(); }
 addEventListener("keydown", e => {
   if (!S) return;
   const typing = e.target.closest?.("input,textarea,select");
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && undoSnap && !typing) { e.preventDefault(); undo(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && undoSlot.available() && !typing) { e.preventDefault(); undo(); }
   if (e.key === "Escape") { if (!$("ov").hidden) closeDlg(); else if (!$("drawer").hidden) closeDrawer(); }
   if (!typing && $("ov").hidden && LIST.includes(view) && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); step(e.key === "ArrowDown" ? 1 : -1); }
 });

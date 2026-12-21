@@ -148,6 +148,53 @@ const scenarios = {
     rec("U6", label.includes("TEST DATA") && fs.existsSync(path.join(b.root, "test", "data.json")) && b.file("data.json") === "REAL DATA" && fs.readdirSync(b.dir).length === 1,
       "sidebar shows TEST DATA; data went to the test folder; the stand-in real folder is untouched", { label: label.replace(/\s+/g, " ") });
     await b.ctx.close();
+  },
+  async "U7 undo never reverts later, unrelated work"() {
+    const b = await boot("U7", { "data.json": JSON.stringify(good()) });
+    await b.page.click('[data-ck="tA1"]'); await b.page.waitForTimeout(400);       // undoable change
+    const undoShown = await b.page.locator('#toast [data-a="undo"]').count();
+    if (await visible(b.page, "#ov")) await b.page.click('[data-a="closeDlg"]');
+    await b.page.click('#nav button[data-v="fund"]');
+    await b.page.fill("#f-m", "2026-12"); await b.page.fill("#f-a", "5000"); await b.page.click("#f-add"); await b.page.waitForTimeout(400);
+    const toastGone = !(await visible(b.page, '#toast [data-a="undo"]'));
+    await b.page.click('#nav button[data-v="review"]');
+    await b.page.keyboard.press("Control+z"); await b.page.waitForTimeout(600);
+    const d = b.data();
+    rec("U7", undoShown === 1 && toastGone && d.fund.entries.length === 2 && d.tasks.find(t => t.id === "tA1").status === "done",
+      "after a newer change, the undo button disappears and Cmd+Z reverts nothing", { fund: d.fund.entries.length, tA1: d.tasks.find(t => t.id === "tA1").status });
+    await b.ctx.close();
+  },
+  async "U8 undo reverts exactly the last change"() {
+    const b = await boot("U8", { "data.json": JSON.stringify(good()) });
+    await b.page.click('[data-ck="tA2"]'); await b.page.waitForTimeout(400);
+    if (await visible(b.page, "#ov")) await b.page.click('[data-a="closeDlg"]');
+    await b.page.click('#nav button[data-v="review"]');
+    await b.page.keyboard.press("Control+z"); await b.page.waitForTimeout(600);
+    const d = b.data();
+    rec("U8", d.tasks.find(t => t.id === "tA2").status === "todo" && d.tasks.find(t => t.id === "tA2").doneAt === "" && JSON.stringify(d) === JSON.stringify(good()),
+      "mark done then Cmd+Z: data identical to before");
+    await b.ctx.close();
+  },
+  async "U9 deleting a project can be undone right away, with its tasks and contacts"() {
+    const b = await boot("U9", { "data.json": JSON.stringify(good()) });
+    await b.page.click('#nav button[data-v="projects"]'); await b.page.waitForTimeout(300);
+    await b.page.click('[data-open="pA"]'); await b.page.waitForTimeout(300);
+    await b.page.click('[data-a="pmenu"]'); await b.page.click('#dlg button:has-text("Delete project")'); await b.page.waitForTimeout(500);
+    const deleted = !b.data().projects.some(p => p.id === "pA");
+    await b.page.click('#toast [data-a="undo"]'); await b.page.waitForTimeout(600);
+    rec("U9", deleted && JSON.stringify(b.data()) === JSON.stringify(good()), "project, its tasks and its contact all come back");
+    await b.ctx.close();
+  },
+  async "U10 a new project is saved even when the active slots are full"() {
+    const full = good(); full.projects.find(p => p.id === "pB").stage = "active";
+    const b = await boot("U10", { "data.json": JSON.stringify(full) });
+    await b.page.click('#nav button[data-v="projects"]'); await b.page.waitForTimeout(300);
+    await b.page.click('[data-a="newProject"]'); await b.page.fill("#np-n", "Third one");
+    await b.page.click('#np-st [data-st="active"]'); await b.page.click("#np-ok"); await b.page.waitForTimeout(600);
+    const limitShown = (await b.page.textContent("#dlg")).includes("two active projects");
+    const p = b.data().projects.find(x => x.name === "Third one");
+    rec("U10", limitShown && p && p.stage === "idea", "limit dialog shown; the project is saved as Idea", { saved: !!p, stage: p && p.stage });
+    await b.ctx.close();
   }
 };
 

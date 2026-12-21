@@ -32,5 +32,30 @@
     return { ok: true, data: d };
   }
 
-  return { CURRENT_VERSION, classifyData };
+  // Single-level undo: "undo the most recent modification", nothing older.
+  // take() is called just before an undoable change. Every save calls
+  // noteChange(): the first call after take() belongs to that change; any
+  // later one is a newer modification, so the slot is emptied (returns true).
+  function createUndoSlot() {
+    let snapshot = null, pending = false, label = "";
+    return {
+      take(state, what) { snapshot = JSON.stringify(state); pending = true; label = what || ""; },
+      noteChange() {
+        if (pending) { pending = false; return false; }
+        if (snapshot === null) return false;
+        snapshot = null; label = "";
+        return true;
+      },
+      available: () => snapshot !== null,
+      label: () => label,
+      restore() {
+        if (snapshot === null) return null;
+        const s = JSON.parse(snapshot);
+        snapshot = null; pending = false; label = "";
+        return s;
+      }
+    };
+  }
+
+  return { CURRENT_VERSION, classifyData, createUndoSlot };
 });
