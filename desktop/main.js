@@ -158,4 +158,23 @@ function start() {
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }
 
-if (chooseDataFolder()) start();
+// One running copy per data folder. A second copy (for example npm start
+// while the installed app is open) would keep its own copy of the data in
+// memory and overwrite the other's saves. Electron keeps this lock in the
+// userData folder, so it is taken after the data folder is chosen: a test copy
+// can run next to the real app, two copies on the same data cannot.
+function takeSingleInstanceLock() {
+  if (!app.requestSingleInstanceLock()) {
+    console.log("[Projects Tracker] Already running with this data folder; this copy quits.");
+    app.quit();
+    return false;
+  }
+  app.on("second-instance", () => {
+    const w = BrowserWindow.getAllWindows()[0];
+    if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
+    else app.whenReady().then(createWindow);
+  });
+  return true;
+}
+
+if (chooseDataFolder() && takeSingleInstanceLock()) start();
