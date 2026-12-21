@@ -1,51 +1,20 @@
 const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage } = require("electron");
 const path = require("path");
-const fs = require("fs");
 const Anthropic = require("@anthropic-ai/sdk");
+const storage = require("./storage");
 
 const dir = () => app.getPath("userData");
-const dataFile = () => path.join(dir(), "data.json");
-const keyFile = () => path.join(dir(), "key.bin");
-
-function writeAtomic(file, data) {
-  fs.mkdirSync(dir(), { recursive: true });
-  const tmp = file + ".tmp";
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, file);
-}
 
 /* ---------- data file ---------- */
-ipcMain.handle("store:load", () => {
-  try { return fs.readFileSync(dataFile(), "utf8"); } catch { return null; }
-});
-ipcMain.handle("store:save", (_e, json) => {
-  // keep one backup of the previous version per day
-  try {
-    const b = path.join(dir(), "backups");
-    fs.mkdirSync(b, { recursive: true });
-    const f = path.join(b, `data-${new Date().toISOString().slice(0, 10)}.json`);
-    if (!fs.existsSync(f) && fs.existsSync(dataFile())) fs.copyFileSync(dataFile(), f);
-  } catch {}
-  writeAtomic(dataFile(), json);
-  return true;
-});
-ipcMain.handle("store:reveal", () => shell.showItemInFolder(dataFile()));
+ipcMain.handle("store:load", () => storage.loadData(dir()));
+ipcMain.handle("store:save", (_e, json) => storage.saveData(dir(), json));
+ipcMain.handle("store:reveal", () => shell.showItemInFolder(storage.files(dir()).data));
 ipcMain.handle("open:url", (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 
 /* ---------- API key (encrypted with the macOS keychain) ---------- */
-function readKey() {
-  try {
-    const buf = fs.readFileSync(keyFile());
-    return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(buf) : buf.toString("utf8");
-  } catch { return ""; }
-}
+const readKey = () => storage.readKey(dir(), safeStorage);
 ipcMain.handle("key:has", () => !!readKey());
-ipcMain.handle("key:set", (_e, key) => {
-  key = String(key || "").trim();
-  if (!key) { try { fs.rmSync(keyFile()); } catch {} return false; }
-  writeAtomic(keyFile(), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : Buffer.from(key));
-  return true;
-});
+ipcMain.handle("key:set", (_e, key) => storage.writeKey(dir(), safeStorage, key));
 
 /* ---------- Claude ---------- */
 const SCHEMA = {
