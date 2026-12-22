@@ -448,3 +448,8 @@ details.trh{margin-top:10px;font-size:13.5px}details.trh summary{cursor:pointer;
 .fc-nb{flex:1 1 280px;min-width:0;display:grid;gap:4px}
 .fo-rest{margin:12px 0 0;font-size:14.5px;color:var(--mute)}
 .fc-first{font-size:14.5px;color:var(--mute)}
+.goal{border:1px solid var(--line);border-radius:18px;padding:18px 22px;display:grid;gap:16px}
+.goal.empty{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.goal.empty>div{flex:1 1 320px}.goal.empty p{margin:4px 0 0}
+.goal-h{display:flex;align-items:center;gap:10px}.fo .goal-h h2{margin:0;flex:1;color:var(--ink);font-size:16px}
+.goal-r{display:grid;gap:7px}.goal-l{font-size:15px}.goal-l b{font-size:21px}.goal .meter{display:block}
+.gl-row{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:10px;align-items:center;margin-top:6px}

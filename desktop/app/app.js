@@ -1169,6 +1169,7 @@ function moveProjectInto(p, to) {
     to.money.spend = [...(to.money.spend || []), ...(p.money.spend || []).map(x => ({ ...x, note: label(x.note) }))];
     if (p.money.estimate != null) to.money.estimate = (Number(to.money.estimate) || 0) + (Number(p.money.estimate) || 0);
   }
+  if (Number(p.yearNet) > 0) to.yearNet = (Number(to.yearNet) || 0) + Number(p.yearNet);
   if (p.trial) archiveTrial(p, "merged");
   if ((p.trialHistory || []).length) to.trialHistory = [...(to.trialHistory || []), ...p.trialHistory.map(h => ({ ...h, goal: label(h.goal) }))];
   S.projects = S.projects.filter(x => x !== p);
@@ -1321,6 +1322,45 @@ function wkPickDlg(x) {
 // here that is not already in the data.
 // Plan order: a number at the start of the name ("3 · ...") if there is one,
 // otherwise the order of the list.
+// The goal everything serves: a yearly income from investments that the user
+// can live on. S.settings.goal = { income } (EGP a year). A project can carry
+// p.yearNet, its expected net a year; projects being executed count towards
+// the goal. Both are the user's own estimates. The fund is shown next to it.
+function goalState() {
+  const income = Number(S.settings?.goal?.income) || 0;
+  const parts = S.projects.filter(p => !p.core && inMotion(p) && Number(p.yearNet) > 0).map(p => ({ p, n: Number(p.yearNet) }));
+  const saved = S.fund.entries.reduce((n, e) => n + (Number(e.a) || 0), 0);
+  return { income, parts, have: parts.reduce((n, x) => n + x.n, 0), saved, fundGoal: Number(S.fund.goal) || 0 };
+}
+function goalCard() {
+  const g = goalState();
+  if (!g.income) return `<section class="goal empty"><div><b>What is all this for?</b><p class="small muted">Set the yearly income from your investments that you could live on. Focus then shows how far along you are.</p></div><button class="pill" data-a="goalEdit">Set my goal</button></section>`;
+  const pc = Math.min(100, g.have / g.income * 100), fpc = g.fundGoal ? Math.min(100, g.saved / g.fundGoal * 100) : 0;
+  return `<section class="goal">
+    <div class="goal-h"><h2>My goal: live from my investments</h2><button class="b sm g" data-a="goalEdit">Edit</button></div>
+    <div class="goal-r"><div class="goal-l"><b>${num(g.have)}</b> of ${num(g.income)} EGP a year <span class="muted">· ${num(Math.round(g.income / 12))} a month</span></div><span class="meter"><i style="width:${pc}%"></i></span>
+      <div class="small muted">${g.parts.length ? `Expected from what is on your stage: ${g.parts.map(x => `<bdi>${esc(x.p.name)}</bdi> ${num(x.n)}`).join(", ")}. An estimate until real results come in.`
+        : `No expected income entered yet for the projects on your stage. <button class="lnk" data-a="goalEdit">Add it</button>`}</div></div>
+    ${g.fundGoal ? `<div class="goal-r"><div class="goal-l"><b>${num(g.saved)}</b> of ${num(g.fundGoal)} EGP in the fund</div><span class="meter"><i style="width:${fpc}%"></i></span></div>` : ""}
+  </section>`;
+}
+function goalDlg() {
+  const g = goalState(), stage = S.projects.filter(p => !p.core && inMotion(p));
+  dlg(`<h3>My goal</h3>
+    <label for="gl-i">Yearly income from my investments that I could live on (EGP)</label><input id="gl-i" type="number" min="0" step="1000" value="${g.income || ""}" placeholder="for example 240000">
+    <p class="small muted">Net, after costs. Focus compares it with what your projects are expected to bring in.</p>
+    ${stage.length ? `<label style="margin-top:16px">Expected net a year from each project on your stage (EGP)</label>
+      ${stage.map(p => `<div class="gl-row"><span dir="auto">${esc(p.name)}</span><input type="number" min="0" step="1000" data-gl="${esc(p.id)}" aria-label="${esc(p.name)}" value="${Number(p.yearNet) > 0 ? Number(p.yearNet) : ""}" placeholder="not set"></div>`).join("")}
+      <p class="small muted">Your own estimate, from the project's study. Change it when real results come in.</p>` : ""}
+    <div class="row"><button class="pill" id="gl-ok">Save</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  $("gl-ok").onclick = () => {
+    const v = Number($("gl-i").value), nets = [...$("dlg").querySelectorAll("[data-gl]")].map(el => [P(el.dataset.gl), Number(el.value)]);
+    snap("goal");
+    S.settings = { ...(S.settings || {}), goal: { ...(S.settings?.goal || {}), income: v > 0 ? v : 0 } };
+    for (const [p, n] of nets) if (p) { if (n > 0) p.yearNet = n; else delete p.yearNet; }
+    save(); closeDlg(); render(); toast("Goal saved", true);
+  };
+}
 const planOrder = p => { const m = /^\s*(\d+)\s*[·.\-–)]/.exec(p.name || ""); return m ? +m[1] : Infinity; };
 function rFocus() {
   const t = today(), rtl = s => /[\u0600-\u06FF]/.test(s) ? "rtl" : "ltr";
@@ -1354,7 +1394,7 @@ function rFocus() {
       <button class="b" data-a="openP" ${pid(p)}>Open</button></div>`;
   };
   const rest = waiting.length - 1;
-  $("main").innerHTML = `<div class="fo">
+  $("main").innerHTML = `<div class="fo">${goalCard()}
     <section><h2>On your stage <span class="n">${num(onStage.length)}</span></h2>
       <div class="fo-list">${onStage.map(card).join("") || `<p class="muted">Nothing is being executed yet. Open a project and move it to Small trial or Active.</p>`}</div>
       ${S.projects.filter(p => p.core).map(coreRow).join("")}</section>
@@ -1524,6 +1564,7 @@ const actions = {
   },
   wkPick: d => { const x = T(d.id); if (x) wkPickDlg(x); },
   goWeek: () => go("week"),
+  goalEdit: () => goalDlg(),
   goBoard: () => { pGroup = ""; if (pMode === "list") pMode = lastOverview; sel.projects = null; go("projects"); },
   todayPlan: () => go("today", null),
 };
