@@ -806,16 +806,9 @@ Approved scope: R1.0, R1.1, R1.2, R1.3, R2.1, R2.2, R1.4, with R6.1 done first s
 - `cd desktop && npm test`: **67 tests, 67 pass**. Every test prints its data folder and runs with writes outside it blocked.
 - `node audit/ui-check.js`: **16/16 pass**. It runs the real page, preload, `main.js` and `storage.js` on isolated folders, with 0 network requests. U15 is a whole-app regression: all six screens, all eight text fields whose saving changed, search, and no page errors.
 
-### 9.5 Still to verify on the Mac (with a test folder only)
+### 9.5 Still to verify on the Mac
 
-Run each with `PROJECTS_TRACKER_TEST_DATA_DIR="$PWD/.test-environment/manual" npm start` from `desktop/`. Never run these with the real folder.
-1. The sidebar shows **TEST DATA**, the terminal prints the test folder, and the modification time of `~/Library/Application Support/Projects Tracker/` does not change.
-2. Put `{broken` in the test folder's `data.json` and relaunch: the recovery screen appears and the file is unchanged.
-3. Type in a task note and close the window immediately, then reopen: the text is there.
-4. Start a second copy with the same test folder: it quits and the first window comes forward.
-5. Mark a task done, log a fund month, press ⌘Z: nothing is reverted.
-
-Before the first launch of this version with your real data, quit the app and copy the whole `~/Library/Application Support/Projects Tracker/` folder somewhere safe.
+The step-by-step checklist is in [`TESTING-ON-MAC.md`](TESTING-ON-MAC.md): an empty test folder first, then a copy of the real data, and the real data only after a full backup. It covers what could not be checked here: the window close and save, one copy at a time, dropped files, notifications, a failing save, restore, the recovery screen, the packaged app and Gatekeeper.
 
 ### 9.6 Assistant removed
 

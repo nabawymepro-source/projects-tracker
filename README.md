@@ -35,6 +35,10 @@ To restore by hand instead (the screen shows these steps under **Or restore a ba
 
 Sample data is written automatically only on a true first launch: no `data.json` and no backups or other copies. If `data.json` is missing but backups exist, the screen also offers **Start with sample data instead**, which asks first and leaves the backups alone.
 
+## Testing a new version
+
+Follow [`TESTING-ON-MAC.md`](TESTING-ON-MAC.md) before using a new version with your real data.
+
 ## Protect your data in Git
 
 This repository is public. After cloning, turn on the pre-commit guard once:
