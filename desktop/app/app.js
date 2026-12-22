@@ -199,7 +199,7 @@ function archiveTrial(p, outcome) {
   p.trialHistory = [...(p.trialHistory || []), { ...tr, got: x.got, spent: x.spent, outcome, note: decisionNote || "", decidedAt: today() }];
   p.trial = null;
 }
-const OUTCOME = { scale: "Scaled up to active", adjust: "Adjusted, new trial", stop: "Stopped and parked", moved: "Stage changed" };
+const OUTCOME = { scale: "Scaled up to active", adjust: "Adjusted, new trial", stop: "Stopped and parked", moved: "Stage changed", merged: "Moved into another project" };
 
 // Money per project: p.money = { estimate, spend: [{ id, date, amount, note, override }] }.
 // Money spent in small trials counts too, so nothing is entered twice.
@@ -328,7 +328,7 @@ function autosize(el) { el.style.height = "auto"; el.style.height = el.scrollHei
 
 /* ================= routing ================= */
 const LIST = ["today", "projects", "contacts", "search"];
-let view = "today", sel = { today: null, projects: null, contacts: null, search: null };
+let view = "focus", sel = { today: null, projects: null, contacts: null, search: null };
 let pTab = "all", pGroup = "", tTab = "all", cTab = "all", cProj = "", order = [];
 let fold = { parked: true, nodate: true }, expanded = {}, earlier = {}, showDone = {};
 function go(v, s) { view = v; if (s !== undefined) sel[v] = s; closeDrawer(); render(); $("main").scrollTop = 0; }
@@ -341,7 +341,7 @@ function render() {
   $("dock").hidden = true; $("dock").innerHTML = ""; $("bar").outerHTML = `<div class="bar" id="bar"></div>`;
   if (overviewOn()) rOverview();
   else if (lv) { rList(); rDetail(); }
-  else ({ week: rWeek, review: rReview, fund: rFund })[view]();
+  else ({ focus: rFocus, week: rWeek, review: rReview, fund: rFund })[view]();
   rSide();
   for (const el of document.querySelectorAll("textarea.eh")) autosize(el);
 }
@@ -1110,6 +1110,90 @@ function deleteProjectDlg(p) {
     toast(cs.length && v.keep ? `Project deleted; ${plural(cs.length, "contact")} moved to ${P(v.to)?.name || ""}` : "Project deleted", true);
   }, box => ({ keep: !cs.length || box.querySelector('[name="dp-c"]:checked')?.value === "keep", to: box.querySelector("#dp-to")?.value }));
 }
+// Moving a whole project into another one, for when several "projects" are
+// really parts of one. Nothing is deleted: its tasks, study notes, contacts,
+// spending and trials go with it, and it becomes steps of the other project.
+// If its tasks sit in at most one of its steps, it becomes ONE step named
+// after the project (notes joined); otherwise each of its steps is kept,
+// named "<project> · <step>".
+function mergePlan(p) {
+  const ts = S.tasks.filter(t => t.pid === p.id);
+  const one = p.phases.filter(f => ts.some(t => t.phase === f.id)).length <= 1;
+  const kept = one ? [] : p.phases.filter(f => (f.note || "").trim() || ts.some(t => t.phase === f.id));
+  return { ts, one, kept, names: one ? [p.name] : kept.map(f => `${p.name} · ${f.name}`) };
+}
+function mergeProjectDlg(p) {
+  const others = S.projects.filter(x => x.id !== p.id);
+  if (!others.length) return toast("There is no other project to move it into.");
+  const plan = mergePlan(p), cs = S.contacts.filter(c => c.pid === p.id);
+  const notes = p.phases.some(f => (f.note || "").trim()) || (p.summary || "").trim();
+  const spend = (p.money?.spend || []).length, est = p.money?.estimate, trials = (p.trialHistory || []).length + (p.trial ? 1 : 0);
+  const moves = [plan.ts.length && plural(plan.ts.length, "task"), notes && "its study notes", cs.length && plural(cs.length, "contact"),
+    spend && plural(spend, "spending record"), trials && plural(trials, "trial")].filter(Boolean);
+  const def = others.find(x => x.stage === "active" && !x.core && grp(x) === grp(p)) || others.find(x => !x.core && grp(x) === grp(p)) || others[0];
+  dlg(`<h3>Move "${esc(p.name)}" into another project</h3>
+    <p>For a project that is really a part of a bigger one. It becomes ${plan.names.length === 1 ? "one step" : plural(plan.names.length, "step")} there:</p>
+    <ul class="mg-steps">${plan.names.map(n => `<li dir="auto">${esc(n)}</li>`).join("")}</ul>
+    <label for="mg-to">Move it into</label><select id="mg-to" dir="auto">${others.map(x => `<option value="${esc(x.id)}" ${x === def ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+    <p class="small muted" style="margin-top:12px">${moves.length ? `Goes with it: ${moves.join(", ")}. ` : ""}Nothing is deleted.${est != null ? ` Its estimated cost (${num(est)} EGP) is added to the other project's.` : ""} It will no longer be a project of its own. You can undo right after.</p>
+    <div class="row"><button class="pill" id="mg-ok">Move it</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  $("mg-ok").onclick = () => { const to = P($("mg-to").value); if (!to || to === p) return; closeDlg(); mergeProject(p, to); };
+}
+function mergeProject(p, to) {
+  snap("move project");
+  const n = moveProjectInto(p, to);
+  save(); go("projects", to.id);
+  toast(`Moved into ${to.name} as ${n === 1 ? "a step" : plural(n, "step")}`, true);
+}
+// The move itself, with no undo point, save or redraw. Returns how many steps were added.
+function moveProjectInto(p, to) {
+  const plan = mergePlan(p), sum = (p.summary || "").trim(), map = {};
+  const taken = new Set(S.projects.flatMap(x => x.phases.map(f => f.id)));
+  const newId = () => { let id; do { id = uid(); } while (taken.has(id)); taken.add(id); return id; };
+  let added;
+  if (plan.one) {
+    const noted = p.phases.filter(f => (f.note || "").trim());
+    const note = [sum, ...noted.map(f => noted.length > 1 ? `${f.name}:\n${f.note.trim()}` : f.note.trim())].filter(Boolean).join("\n\n");
+    added = [{ id: newId(), name: p.name, note }];
+    for (const f of p.phases) map[f.id] = added[0].id;
+  } else {
+    added = plan.kept.map((f, i) => ({ ...f, id: newId(), name: `${p.name} · ${f.name}`, note: [i === 0 ? sum : "", (f.note || "").trim()].filter(Boolean).join("\n\n") }));
+    plan.kept.forEach((f, i) => { map[f.id] = added[i].id; });
+  }
+  to.phases = [...to.phases, ...added];
+  for (const t of S.tasks) if (t.pid === p.id) { t.phase = map[t.phase] || added[0].id; t.pid = to.id; }
+  for (const c of S.contacts) if (c.pid === p.id) c.pid = to.id;
+  const label = x => [p.name, x].filter(Boolean).join(": ");
+  if (p.money && ((p.money.spend || []).length || p.money.estimate != null)) {
+    to.money = { estimate: null, spend: [], ...(to.money || {}) };
+    to.money.spend = [...(to.money.spend || []), ...(p.money.spend || []).map(x => ({ ...x, note: label(x.note) }))];
+    if (p.money.estimate != null) to.money.estimate = (Number(to.money.estimate) || 0) + (Number(p.money.estimate) || 0);
+  }
+  if (p.trial) archiveTrial(p, "merged");
+  if ((p.trialHistory || []).length) to.trialHistory = [...(to.trialHistory || []), ...p.trialHistory.map(h => ({ ...h, goal: label(h.goal) }))];
+  S.projects = S.projects.filter(x => x !== p);
+  return added.length;
+}
+// The same from the other side: open the big project and tick the projects
+// that are really parts of it. All of them move in one action, with one undo.
+function absorbProjectsDlg(to) {
+  const others = S.projects.filter(x => x !== to && !x.core).sort((a, b) => (grp(b) === grp(to)) - (grp(a) === grp(to)));
+  if (!others.length) return toast("There is no other project to bring in.");
+  dlg(`<h3>Bring other projects into "${esc(to.name)}"</h3>
+    <p>Tick the projects that are really parts of this one. Each becomes a step here, with its tasks, study notes and contacts. Nothing is deleted.</p>
+    <div class="plan ab-list">${others.map(x => `<label class="pl"><input type="checkbox" data-ab="${esc(x.id)}"><span class="ab-n" dir="auto">${esc(x.name)}</span><span class="small muted">${SN[x.stage]} · ${plural(S.tasks.filter(t => t.pid === x.id).length, "task")}</span></label>`).join("")}</div>
+    <p class="small muted" id="ab-msg" style="margin-top:12px">They will no longer be projects of their own. You can undo right after.</p>
+    <div class="row"><button class="pill" id="ab-ok" disabled>Bring them in</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
+  const picked = () => [...$("dlg").querySelectorAll("[data-ab]:checked")].map(b => P(b.dataset.ab)).filter(Boolean);
+  $("dlg").querySelector(".ab-list").onchange = () => { const n = picked().length; $("ab-ok").disabled = !n; $("ab-ok").textContent = n ? `Bring ${plural(n, "project")} in` : "Bring them in"; };
+  $("ab-ok").onclick = () => {
+    const list = picked(); if (!list.length) return;
+    closeDlg(); snap("bring projects in");
+    for (const x of list) moveProjectInto(x, to);
+    save(); go("projects", to.id);
+    toast(`${plural(list.length, "project")} brought into ${to.name}`, true);
+  };
+}
 function textDlg(title, value, onSave, opts = {}) {
   dlg(`<h3>${esc(title)}</h3>${opts.area ? `<textarea id="x-v" dir="auto" style="min-height:300px;margin-top:10px">${esc(value)}</textarea>` : `<input id="x-v" dir="auto" value="${esc(value)}" style="margin-top:10px">`}
     <div class="row"><button class="pill" id="x-ok">Save</button><button class="b g" data-a="closeDlg">Cancel</button></div>`);
@@ -1230,6 +1314,54 @@ function wkPickDlg(x) {
 }
 
 /* ================= REVIEW ================= */
+/* ================= FOCUS ================= */
+// The screen the app opens on. It shows only what is being executed now (each
+// active or small-trial project with its one next step), the single project
+// that comes next in the plan, and a count of the rest. Nothing is entered
+// here that is not already in the data.
+// Plan order: a number at the start of the name ("3 · ...") if there is one,
+// otherwise the order of the list.
+const planOrder = p => { const m = /^\s*(\d+)\s*[·.\-–)]/.exec(p.name || ""); return m ? +m[1] : Infinity; };
+function rFocus() {
+  const t = today(), rtl = s => /[\u0600-\u06FF]/.test(s) ? "rtl" : "ltr";
+  fullBar("Focus", fdl(t));
+  const onStage = S.projects.filter(p => !p.core && inMotion(p)).map(p => ({ p, ns: nextStep(p) }))
+    .sort((a, b) => (a.ns ? a.ns.due : "9").localeCompare(b.ns ? b.ns.due : "9"));
+  const waiting = S.projects.filter(p => !p.core && ["idea", "paper"].includes(p.stage)).map((p, i) => ({ p, i }))
+    .sort((a, b) => planOrder(a.p) - planOrder(b.p) || a.i - b.i).map(x => x.p);
+  const pid = p => `data-pid="${esc(p.id)}"`;
+  const card = ({ p, ns }) => {
+    const tr = trialStats(p), ended = p.stage === "trial" && tr && tr.ended, d = ns && dueInfo(ns.due), line = trialLine(p);
+    const chip = ended ? `<span class="chip late">Trial ended</span>` : ns ? `<span class="chip ${d.c}">${esc(d.t)}</span>` : `<span class="chip late">No next step</span>`;
+    const main = ended ? `<button class="pill" data-a="trialEnd" ${pid(p)}>Decide: scale, adjust or stop</button>`
+      : ns ? `<button class="pill" data-a="xDone" data-id="${esc(ns.id)}">${I("i-check")}Done</button>`
+      : `<button class="pill" data-a="nextFor" ${pid(p)}>Set the next step</button>`;
+    return `<article class="fc fc-${p.stage}" dir="${rtl(p.name)}">
+      <div class="fc-h"><button class="fc-n" data-a="openP" ${pid(p)} dir="auto">${esc(p.name)}</button><span class="stg s-${p.stage}">${SN[p.stage]}</span>${chip}</div>
+      ${line ? `<div class="xtr ${tr.over ? "over" : ""}" dir="ltr"><b>Trial:</b> ${line}</div>` : ""}
+      ${ns ? `<div><div class="fc-l">Next step</div><div class="fc-t" dir="auto">${esc(ns.title)}</div></div>` : ""}
+      <div class="xa">${main}${p.stage === "trial" && p.trial && !ended ? `<button class="b" data-a="trialLog" ${pid(p)}>Log a result</button>` : ""}<button class="b g" data-a="openP" ${pid(p)}>Open</button></div></article>`;
+  };
+  const coreRow = p => { const ns = nextStep(p);
+    return `<div class="fc-core" dir="${rtl(p.name)}"><button class="fc-n2" data-a="openP" ${pid(p)} dir="auto">${esc(p.name)}</button>${ns
+      ? `<span class="muted" dir="auto">${esc(ns.title)}</span><span class="chip ${dueInfo(ns.due).c}">${esc(dueInfo(ns.due).t)}</span>`
+      : `<span class="c-late">Needs a next step</span><button class="b sm" data-a="nextFor" ${pid(p)}>Set it</button>`}</div>`; };
+  const nextCard = p => {
+    const open = S.tasks.filter(x => x.pid === p.id && x.status !== "done"), first = nextStep(p) || open.find(x => x.kind !== "gate"), gates = openGates(p).length;
+    return `<div class="fc-next" dir="${rtl(p.name)}"><div class="fc-nb"><button class="fc-n2" data-a="openP" ${pid(p)} dir="auto">${esc(p.name)}</button>
+      <div class="small muted" dir="ltr" style="text-align:${rtl(p.name) === "rtl" ? "right" : "left"}">${SN[p.stage]}${gates ? ` · ${plural(gates, "open gate")}` : ""}${first ? "" : " · no steps yet"}</div>
+      ${first ? `<div class="fc-first" dir="auto">${esc(first.title)}</div>` : ""}</div>
+      <button class="b" data-a="openP" ${pid(p)}>Open</button></div>`;
+  };
+  const rest = waiting.length - 1;
+  $("main").innerHTML = `<div class="fo">
+    <section><h2>On your stage <span class="n">${num(onStage.length)}</span></h2>
+      <div class="fo-list">${onStage.map(card).join("") || `<p class="muted">Nothing is being executed yet. Open a project and move it to Small trial or Active.</p>`}</div>
+      ${S.projects.filter(p => p.core).map(coreRow).join("")}</section>
+    ${waiting.length ? `<section><h2>Next in your plan</h2>${nextCard(waiting[0])}
+      <p class="fo-rest">${rest > 0 ? `${plural(rest, "more project")} ${rest === 1 ? "is" : "are"} waiting. ` : ""}<button class="lnk" data-a="goBoard">See all projects</button></p></section>` : ""}
+  </div>`;
+}
 const fullBar = (title, sub, extra = "") => setBar(`<div class="tl"><div><h1>${title}</h1><p>${esc(sub)}</p></div></div>${extra}`);
 function rReview() {
   const t = today(), last = S.reviews[S.reviews.length - 1];
@@ -1375,6 +1507,8 @@ const actions = {
   pmenu: d => { const p = P(d.pid); menuDlg(p.name, [
     ["Add a step", () => actions.addPhase(d)],
     ...(S.groups || []).filter(g => g.id !== grp(p)).map(g => [`Move to ${N(g.name)}`, () => { p.group = g.id; save(); render(); }]),
+    ...(S.projects.some(x => x !== p && !x.core) ? [["Bring other projects in…", () => absorbProjectsDlg(p)]] : []),
+    ...(p.core || S.projects.length < 2 ? [] : [["Move into another project…", () => mergeProjectDlg(p)]]),
     ...(p.core ? [] : [["Delete project…", () => deleteProjectDlg(p)]])]); },
   tmenu: d => { const t = T(d.id); menuDlg(t.title, [["Delete task", () => { snap(); S.tasks = S.tasks.filter(x => x !== t); sel.today = null; save(); render(); toast("Task deleted", true); }]]); },
   cmenu: d => { const c = C(d.id); menuDlg(c.name, [["Delete contact", () => { snap(); S.contacts = S.contacts.filter(x => x !== c); sel.contacts = null; save(); render(); toast("Contact deleted", true); }]]); },
@@ -1390,6 +1524,7 @@ const actions = {
   },
   wkPick: d => { const x = T(d.id); if (x) wkPickDlg(x); },
   goWeek: () => go("week"),
+  goBoard: () => { pGroup = ""; if (pMode === "list") pMode = lastOverview; sel.projects = null; go("projects"); },
   todayPlan: () => go("today", null),
 };
 $("reveal").onclick = () => window.store?.reveal();

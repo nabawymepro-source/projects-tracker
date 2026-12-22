@@ -9,6 +9,7 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></symbol>
  <symbol id="i-today" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6"/></symbol>
  <symbol id="i-week" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M9.2 10v10M14.8 10v10"/></symbol>
  <symbol id="i-proj" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></symbol>
@@ -32,6 +33,7 @@
 <div class="app" id="app">
   <aside id="side">
     <nav class="nav" id="nav">
+      <button data-v="focus"><svg><use href="#i-focus"/></svg>Focus</button>
       <button data-v="today"><svg><use href="#i-today"/></svg>Today<span class="cnt" id="c-today"></span></button>
       <button data-v="week"><svg><use href="#i-week"/></svg>Week</button>
       <button data-v="projects"><svg><use href="#i-proj"/></svg>Projects</button>

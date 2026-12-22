@@ -427,3 +427,24 @@ details.trh{margin-top:10px;font-size:13.5px}details.trh summary{cursor:pointer;
 .who.unsaved{color:var(--late);font-weight:700}
 .b.danger{color:var(--late)}
 .savebar .row{margin:0}
+.mg-steps{margin:6px 0 14px;padding-inline-start:22px;font-weight:600}.mg-steps li{margin:2px 0}
+.ab-list{max-height:46vh;overflow:auto;padding:2px}.ab-list .ab-n{flex:1;min-width:0}.ab-list .small{flex:none}
+.dlg:has(.ab-list){width:min(600px,100%)}
+/* focus screen */
+.fo{max-width:760px;margin:6px auto 0;display:grid;gap:34px}
+.fo h2{font-size:15px;color:var(--mute);font-weight:600;margin:0 0 12px;display:flex;gap:8px;align-items:baseline}.fo h2 .n{font-weight:400}
+.fo-list{display:grid;gap:14px}
+.fc{border-radius:20px;padding:22px 26px;display:grid;gap:14px;border:1px solid var(--line);background:var(--main)}
+.fc.fc-active{background:color-mix(in srgb,var(--sel) 38%,var(--main));border-color:color-mix(in srgb,var(--sel) 80%,var(--line))}
+.fc.fc-trial{background:color-mix(in srgb,var(--blue-bg) 55%,var(--main));border-color:color-mix(in srgb,var(--blue-bg) 85%,var(--line))}
+.fc-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.fc-h .chip{margin-inline-start:auto}
+.fc-n,.fc-n2{border:0;background:none;padding:0;cursor:pointer;font-weight:700;color:var(--ink);text-align:start}
+.fc-n{font-size:23px;line-height:1.3}.fc-n2{font-size:17px}.fc-n:hover,.fc-n2:hover{text-decoration:underline}
+.fc-l{font-size:12.5px;font-weight:600;color:var(--mute)}.fc-t{font-size:20px;line-height:1.45;margin-top:2px}
+.fc .xa{margin-top:2px}.fc .pill{display:inline-flex;align-items:center;gap:6px}.fc .pill svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.2}
+.fc-core{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;padding:12px 18px;border-radius:12px;background:var(--soft);font-size:14px}
+.fc-core .fc-n2{font-size:14.5px}.fc-core .chip{margin-inline-start:auto}
+.fc-next{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid var(--line);border-radius:16px;padding:16px 20px}
+.fc-nb{flex:1 1 280px;min-width:0;display:grid;gap:4px}
+.fo-rest{margin:12px 0 0;font-size:14.5px;color:var(--mute)}
+.fc-first{font-size:14.5px;color:var(--mute)}

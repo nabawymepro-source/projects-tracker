@@ -81,8 +81,11 @@ async function boot(id, files = {}, { now = NOW, testFolder = false } = {}) {
   await page.clock.setFixedTime(now);
   await page.goto(INDEX);
   await page.waitForTimeout(500);
+  // The app opens on Focus. Note that, then go to Today, where most checks start.
+  const openedOn = await page.locator('#nav button[aria-current="true"]').getAttribute("data-v").catch(() => null);
+  if (await page.locator("#app").isVisible() && await page.locator('#nav button[data-v="today"]').isVisible()) { await page.click('#nav button[data-v="today"]'); await page.waitForTimeout(150); }
   const file = rel => { try { return fs.readFileSync(path.join(dir, rel), "utf8"); } catch { return null; } };
-  return { root, dir, main, ctx, page, errors, syncCalls, file, data: () => JSON.parse(file("data.json")) };
+  return { root, dir, main, ctx, page, errors, syncCalls, file, openedOn, data: () => JSON.parse(file("data.json")) };
 }
 const visible = (page, sel) => page.locator(sel).isVisible();
 async function shot(page, name) {
@@ -265,14 +268,17 @@ const scenarios = {
     await P.fill("#rv-did", "Review draft"); await wait(400);
     await P.click('#nav button[data-v="fund"]'); await wait(150);
     const noAssistant = (await P.locator('#nav button[data-v="assistant"]').count()) === 0; // removed with the API key
+    // Focus, the opening screen: one card per project being executed; Done works from it
+    await P.click('#nav button[data-v="focus"]'); await wait(200);
+    const focusOk = b.openedOn === "focus" && (await P.locator(".fo .fc").count()) >= 1 && (await P.locator(".fo").innerText()).includes("On your stage");
     await P.keyboard.press("Control+k"); await P.keyboard.type("edited"); await wait(400);
     const found = await P.textContent("#lp-body");
     const d = b.data();
     const t1 = d.tasks.find(t => t.id === "tA1"), t2 = d.tasks.find(t => t.id === "tA2"), pA = d.projects.find(p => p.id === "pA"), c1 = d.contacts[0];
     const ok = t1.title === "T title edited" && t1.notes === "T notes edited" && pA.name === "Alpha edited" && pA.summary === "Summary edited" &&
       t2.title === "D title edited" && t2.notes === "D notes edited" && c1.name === "Contact edited" && c1.notes === "C notes edited" &&
-      d.reviewDraft.did === "Review draft" && found.includes("Alpha edited") && noAssistant && b.errors.length === 0;
-    rec("U15", ok, "every screen renders, the Assistant is gone; all 8 changed text fields save after their pause; search finds the edits; no page errors", { errors: b.errors });
+      d.reviewDraft.did === "Review draft" && found.includes("Alpha edited") && noAssistant && focusOk && b.errors.length === 0;
+    rec("U15", ok, "the app opens on Focus, every screen renders, the Assistant is gone; all 8 changed text fields save after their pause; search finds the edits; no page errors", { errors: b.errors });
     await b.ctx.close();
   }
 };
